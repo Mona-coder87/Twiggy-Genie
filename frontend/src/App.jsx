@@ -1,904 +1,755 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+
+import { useState, useEffect } from "react";
 import {
-  Sparkles,
-  Utensils,
   ShoppingBag,
-  ShieldCheck,
+  Send,
+  Utensils,
   MapPin,
-  SlidersHorizontal,
-  Menu,
-  X,
-  Compass,
-  LogIn,
-  LogOut,
-  Home
+  Sparkles,
+  Plus,
+  Minus,
+  Bot,
+  User
 } from "lucide-react";
-import {
-  DEFAULT_USER_ID,
-  setAuthToken,
-  logoutApi,
-  fetchAddressesApi,
-  createAddressApi,
-  updateAddressApi,
-  setDefaultAddressApi,
-  deleteAddressApi,
-  fetchMetadata,
-  fetchCart,
-  addCartItem,
-  updateCartItem,
-  removeCartItem,
-  clearCartApi,
-  previewOrderApi,
-  placeOrderApi,
-  fetchUserOrders,
-  trackOrderApi,
-  cancelOrderApi,
-  fetchChatStatus,
-  resetChatSession,
-  streamChatMessage
-} from "./utils/api";
-import ChatView from "./components/ChatView";
-import RestaurantsView from "./components/RestaurantsView";
-import OrdersView from "./components/OrdersView";
-import AddressesView from "./components/AddressesView";
-import McpLabView from "./components/McpLabView";
-import CartPanel from "./components/CartPanel";
-import AuthPage from "./components/AuthPage";
-import {
-  OrderPreviewModal,
-  OrderSuccessModal,
-  OrderTrackingModal
-} from "./components/OrderModals";
+
 import "./App.css";
 
-const INITIAL_MESSAGE = {
-  role: "assistant",
-  text: "Welcome to **Twiggy Genie**, your AI food ordering companion. Tell me your city, budget, cravings, or dietary preferences — I'll search 120 real restaurants and 3,000 dishes using authenticated MCP tools, filter allergens safely, and preview every order before you confirm.",
-  toolCalls: []
-};
-
-function BrandLogoMark() {
-  return (
-    <div className="brand-mark" aria-hidden="true">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-        <path
-          d="M12 4.2c1.1-1.3-.3-2.1.4-2.9"
-          stroke="#D9AE72"
-          strokeWidth="1.9"
-          strokeLinecap="round"
-        />
-        <circle cx="12" cy="7.2" r="1.4" fill="#F0643B" />
-        <path d="M4.5 16.2a7.5 7.5 0 0 1 15 0H4.5Z" fill="#FFF8F0" />
-        <rect x="3" y="17.4" width="18" height="2.2" rx="1.1" fill="#F0643B" />
-        <path
-          d="M8.5 13.8a4.2 4.2 0 0 1 3-3.1"
-          stroke="#24243A"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
-}
-
-function getInitials(name) {
-  const parts = String(name || "Demo User")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "DU";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
+// Deployed Render backend URL
+const API_BASE = "https://twiggy-genie-k8f0.onrender.com";
 
 function App() {
-  const [activeTab, setActiveTab] = useState("chat");
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  // Customer authentication (Bearer token stays strictly in JS memory)
-  const [user, setUser] = useState(null);
-  const [authModalMode, setAuthModalMode] = useState(null); // null | "login" | "signup"
-
-  // Delivery addresses (for authenticated user)
-  const [addresses, setAddresses] = useState([]);
-  const [loadingAddresses, setLoadingAddresses] = useState(false);
-  const [selectedAddressId, setSelectedAddressId] = useState(null);
-
-  const activeUserId = user?.id || DEFAULT_USER_ID;
-
-  const [metadata, setMetadata] = useState({
-    cities: ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"],
-    cuisines: [],
-    allergens: ["dairy", "egg", "gluten", "peanut", "shellfish", "soy", "tree_nut"],
-    total_restaurants: 120,
-    total_dishes: 3000
-  });
-
-  const [profile, setProfile] = useState({
-    city: "All",
-    diet: "all",
-    allergens: []
-  });
-  const [showAllergenPanel, setShowAllergenPanel] = useState(false);
-
-  const [engine, setEngine] = useState("mcp-direct");
-  const [messages, setMessages] = useState([INITIAL_MESSAGE]);
-  const [sendingChat, setSendingChat] = useState(false);
-  const [toolHistory, setToolHistory] = useState([]);
-  const toolCounterRef = useRef(0);
+  const [restaurants, setRestaurants] = useState([]);
+  const [loadingRestaurants, setLoadingRestaurants] = useState(true);
+  const [restaurantError, setRestaurantError] = useState("");
 
   const [selectedRestaurant, setSelectedRestaurant] = useState(null);
-  const [cart, setCart] = useState({ items: [], item_count: 0, total: 0 });
-  const [cartOpen, setCartOpen] = useState(false);
+  const [menu, setMenu] = useState([]);
+  const [loadingMenu, setLoadingMenu] = useState(false);
+  const [menuError, setMenuError] = useState("");
 
-  const [orders, setOrders] = useState([]);
-  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messages, setMessages] = useState([
+    {
+      role: "assistant",
+      text: "Hello! I'm Twiggy Genie. 🍔 What would you like to eat today?"
+    }
+  ]);
+
+  const [cart, setCart] = useState([]);
 
   const [orderPreview, setOrderPreview] = useState(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
+
   const [placedOrder, setPlacedOrder] = useState(null);
   const [loadingPlace, setLoadingPlace] = useState(false);
+
   const [trackingOrder, setTrackingOrder] = useState(null);
   const [loadingTrack, setLoadingTrack] = useState(false);
-  const [loadingCancel, setLoadingCancel] = useState(false);
 
-  const [notice, setNotice] = useState(null);
-  const showNotice = useCallback((text, type = "info") => {
-    setNotice({ text, type });
-    setTimeout(() => {
-      setNotice((current) => (current?.text === text ? null : current));
-    }, 3400);
+  // Fetch restaurants
+  useEffect(() => {
+    const fetchRestaurants = async () => {
+      try {
+        const response = await fetch(
+          `${API_BASE}/api/restaurants?city=Bengaluru`
+        );
+
+        if (!response.ok) {
+          throw new Error("Unable to fetch restaurants");
+        }
+
+        const data = await response.json();
+        setRestaurants(data.restaurants || []);
+      } catch (error) {
+        setRestaurantError(error.message);
+      } finally {
+        setLoadingRestaurants(false);
+      }
+    };
+
+    fetchRestaurants();
   }, []);
+
+  // Fetch restaurant menu
+  const fetchMenu = async (restaurant) => {
+    setSelectedRestaurant(restaurant);
+    setMenu([]);
+    setMenuError("");
+    setLoadingMenu(true);
+
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/restaurants/${restaurant.id}/menu`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to load menu");
+      }
+
+      setMenu(data.dishes || []);
+    } catch (error) {
+      setMenuError(error.message);
+    } finally {
+      setLoadingMenu(false);
+    }
+  };
+
+  // Fetch cart
+  const fetchCart = async () => {
+    try {
+      const response = await fetch(
+        `${API_BASE}/api/cart/demo-user`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to fetch cart");
+      }
+
+      setCart(
+        (data.cart?.items || []).map((item) => ({
+          id: item.dish_id,
+          name: item.name,
+          price: item.price,
+          quantity: item.quantity
+        }))
+      );
+    } catch (error) {
+      console.error("Cart error:", error);
+    }
+  };
 
   useEffect(() => {
-    let cancelled = false;
-    async function bootstrap() {
-      try {
-        const [metaRes, statusRes, cartRes, ordersRes] = await Promise.all([
-          fetchMetadata().catch(() => null),
-          fetchChatStatus().catch(() => null),
-          fetchCart(DEFAULT_USER_ID).catch(() => null),
-          fetchUserOrders(DEFAULT_USER_ID).catch(() => null)
-        ]);
-        if (cancelled) return;
-        if (metaRes) setMetadata(metaRes);
-        if (statusRes?.engine) setEngine(statusRes.engine);
-        if (cartRes?.cart) setCart(cartRes.cart);
-        if (ordersRes?.orders) setOrders(ordersRes.orders);
-      } catch (err) {
-        console.error("Bootstrap error:", err);
-      }
-    }
-    bootstrap();
-    return () => {
-      cancelled = true;
-    };
+    fetchCart();
   }, []);
 
-  const refreshCart = useCallback(async (uid = activeUserId) => {
+  // Add dish to cart
+  const addToCart = async (dish) => {
     try {
-      const data = await fetchCart(uid);
-      if (data.cart) setCart(data.cart);
-    } catch (err) {
-      console.error("Cart refresh error:", err);
-    }
-  }, [activeUserId]);
-
-  const refreshOrders = useCallback(async (uid = activeUserId) => {
-    setLoadingOrders(true);
-    try {
-      const data = await fetchUserOrders(uid);
-      setOrders(data.orders || []);
-    } catch (err) {
-      showNotice(err.message, "error");
-    } finally {
-      setLoadingOrders(false);
-    }
-  }, [activeUserId, showNotice]);
-
-  const refreshAddresses = useCallback(async () => {
-    setLoadingAddresses(true);
-    try {
-      const data = await fetchAddressesApi();
-      const list = data.addresses || [];
-      setAddresses(list);
-      const def = list.find((a) => a.is_default) || list[0] || null;
-      setSelectedAddressId(def ? def.id : null);
-    } catch (err) {
-      showNotice(err.message, "error");
-    } finally {
-      setLoadingAddresses(false);
-    }
-  }, [showNotice]);
-
-  const handleAuthSuccess = async ({ user: nextUser, token }) => {
-    setAuthToken(token);
-    setUser(nextUser);
-    setAuthModalMode(null);
-    if (nextUser.city) {
-      setProfile((prev) => ({ ...prev, city: nextUser.city }));
-    }
-    showNotice(`Welcome, ${nextUser.name}!`, "success");
-    await Promise.all([
-      refreshCart(nextUser.id),
-      refreshOrders(nextUser.id),
-      refreshAddresses()
-    ]);
-  };
-
-  const handleSignOut = async () => {
-    try {
-      await logoutApi().catch(() => null);
-    } finally {
-      setAuthToken(null);
-      setUser(null);
-      setAddresses([]);
-      setSelectedAddressId(null);
-      setMessages([INITIAL_MESSAGE]);
-      showNotice("Signed out.");
-      await Promise.all([
-        refreshCart(DEFAULT_USER_ID),
-        refreshOrders(DEFAULT_USER_ID)
-      ]);
-    }
-  };
-
-  const handleCreateAddress = async (payload) => {
-    const data = await createAddressApi(payload);
-    const list = data.addresses || [];
-    setAddresses(list);
-    if (data.address?.id) setSelectedAddressId(data.address.id);
-    showNotice("Delivery address saved.", "success");
-  };
-
-  const handleUpdateAddress = async (id, payload) => {
-    const data = await updateAddressApi(id, payload);
-    setAddresses(data.addresses || []);
-    showNotice("Delivery address updated.", "success");
-  };
-
-  const handleSetDefaultAddress = async (id) => {
-    try {
-      const data = await setDefaultAddressApi(id);
-      setAddresses(data.addresses || []);
-      setSelectedAddressId(id);
-      showNotice("Default delivery address updated.", "success");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const handleDeleteAddress = async (id) => {
-    try {
-      const data = await deleteAddressApi(id);
-      const list = data.addresses || [];
-      setAddresses(list);
-      if (selectedAddressId === id) {
-        const def = list.find((a) => a.is_default) || list[0] || null;
-        setSelectedAddressId(def ? def.id : null);
-      }
-      showNotice("Address removed.");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const navigateTo = (tab) => {
-    setActiveTab(tab);
-    setSidebarOpen(false);
-    if (tab === "orders") refreshOrders();
-    if (tab === "addresses" && user) refreshAddresses();
-  };
-
-  const handleToggleAllergen = (allergen) => {
-    setProfile((prev) => {
-      const exists = prev.allergens.includes(allergen);
-      return {
-        ...prev,
-        allergens: exists
-          ? prev.allergens.filter((a) => a !== allergen)
-          : [...prev.allergens, allergen]
-      };
-    });
-  };
-
-  const handleAddToCart = async (dish) => {
-    try {
-      const data = await addCartItem(dish.id, 1, activeUserId);
-      setCart(data.cart);
-      showNotice(`Added ${dish.name} to cart.`, "success");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const handleUpdateQty = async (dishId, nextQty) => {
-    try {
-      const data = await updateCartItem(dishId, nextQty, activeUserId);
-      setCart(data.cart);
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const handleRemoveItem = async (dishId) => {
-    try {
-      const data = await removeCartItem(dishId, activeUserId);
-      setCart(data.cart);
-      showNotice("Item removed from cart.");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const handleClearCart = async () => {
-    try {
-      const data = await clearCartApi(activeUserId);
-      setCart(data.cart);
-      showNotice("Cart cleared.");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
-
-  const handlePreviewOrder = async (overrideAddressId = selectedAddressId) => {
-    setLoadingPreview(true);
-    try {
-      const data = await previewOrderApi(
-        activeUserId,
-        user ? overrideAddressId : null
+      const response = await fetch(
+        `${API_BASE}/api/cart/demo-user/add`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            dish_id: dish.id,
+            quantity: 1
+          })
+        }
       );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to add item");
+      }
+
+      await fetchCart();
+      alert("Item added successfully!");
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  // Update cart quantity
+  const updateQuantity = async (id, change) => {
+    try {
+      const item = cart.find((item) => item.id === id);
+
+      if (!item) return;
+
+      const newQuantity = item.quantity + change;
+
+      const response = await fetch(
+        `${API_BASE}/api/cart/demo-user/update`,
+        {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            dish_id: id,
+            quantity: newQuantity
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to update quantity");
+      }
+
+      await fetchCart();
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  // Preview order
+  const handlePreviewOrder = async () => {
+    try {
+      setLoadingPreview(true);
+
+      const response = await fetch(
+        `${API_BASE}/api/orders/demo-user/preview`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          }
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to preview order");
+      }
+
       setOrderPreview(data.preview);
-      setCartOpen(false);
-    } catch (err) {
-      showNotice(err.message, "error");
+    } catch (error) {
+      alert(error.message);
     } finally {
       setLoadingPreview(false);
     }
   };
 
-  const handleSelectAddressInCheckout = async (nextAddressId) => {
-    setSelectedAddressId(nextAddressId);
-    if (orderPreview) {
-      await handlePreviewOrder(nextAddressId);
-    }
-  };
-
+  // Place order
   const handlePlaceOrder = async () => {
     if (!orderPreview) return;
-    setLoadingPlace(true);
+
     try {
-      const data = await placeOrderApi(orderPreview.confirmation_id, activeUserId);
+      setLoadingPlace(true);
+
+      const response = await fetch(
+        `${API_BASE}/api/orders/demo-user/place`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            confirmation_id: orderPreview.confirmation_id
+          })
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to place order");
+      }
+
       setPlacedOrder(data.order);
       setOrderPreview(null);
-      await Promise.all([refreshCart(activeUserId), refreshOrders(activeUserId)]);
-      showNotice("Order placed successfully!", "success");
-    } catch (err) {
-      showNotice(err.message, "error");
+
+      await fetchCart();
+    } catch (error) {
+      alert(error.message);
     } finally {
       setLoadingPlace(false);
     }
   };
 
-  const handleTrackById = async (orderId) => {
-    setLoadingTrack(true);
+  // Track order
+  const handleTrackOrder = async () => {
+    const orderId = trackingOrder?.order_id || placedOrder?.order_id;
+
+    if (!orderId) return;
+
     try {
-      const data = await trackOrderApi(orderId);
+      setLoadingTrack(true);
+
+      const response = await fetch(
+        `${API_BASE}/api/orders/track/${orderId}`
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Unable to track order");
+      }
+
       setTrackingOrder(data.order);
       setPlacedOrder(null);
-      refreshOrders(activeUserId);
-    } catch (err) {
-      showNotice(err.message, "error");
+    } catch (error) {
+      alert(error.message);
     } finally {
       setLoadingTrack(false);
     }
   };
 
-  const handleCancelOrder = async (orderId) => {
-    setLoadingCancel(true);
-    try {
-      const data = await cancelOrderApi(orderId);
-      setTrackingOrder(data.order);
-      await refreshOrders(activeUserId);
-      showNotice("Order cancelled.", "info");
-    } catch (err) {
-      showNotice(err.message, "error");
-    } finally {
-      setLoadingCancel(false);
-    }
-  };
+  // Send chat message
+  const sendMessage = async () => {
+    if (!message.trim()) return;
 
-  const handleResetChat = async () => {
-    try {
-      await resetChatSession(activeUserId);
-      setMessages([INITIAL_MESSAGE]);
-      showNotice("Started a fresh conversation.");
-    } catch (err) {
-      showNotice(err.message, "error");
-    }
-  };
+    const userMessage = message.trim();
 
-  const recordToolCalls = useCallback((tools, userPrompt) => {
-    if (!Array.isArray(tools) || tools.length === 0) return;
-    const now = new Date().toISOString();
-    const newEntries = tools.map((t) => {
-      toolCounterRef.current += 1;
-      return {
-        id: `call-${toolCounterRef.current}`,
-        timestamp: now,
-        prompt: userPrompt,
-        name: t.name,
-        status: t.status || "completed",
-        summary: t.summary || "",
-        error: t.error || "",
-        arguments: t.arguments || {}
-      };
-    });
-    setToolHistory((prev) => [...newEntries.reverse(), ...prev].slice(0, 60));
-  }, []);
-
-  const handleSendMessage = async (text) => {
-    setSendingChat(true);
-
-    setMessages((prev) => [
-      ...prev,
-      { role: "user", text },
-      { role: "assistant", text: "", toolCalls: [], suggestedDishes: [], suggestedRestaurants: [] }
+    setMessages((previous) => [
+      ...previous,
+      { role: "user", text: userMessage },
+      {
+        role: "assistant",
+        text: "Thinking...",
+        toolCalls: []
+      }
     ]);
 
+    setMessage("");
+
     try {
-      let liveTools = [];
-
-      const finalEvent = await streamChatMessage({
-        message: text,
-        profile,
-        userId: activeUserId,
-        onEvent: (evt) => {
-          if (evt.type === "tool_start") {
-            liveTools = [...liveTools, evt.tool];
-            setMessages((prev) => {
-              const updated = [...prev];
-              const last = updated[updated.length - 1];
-              if (last?.role === "assistant") {
-                updated[updated.length - 1] = { ...last, toolCalls: liveTools };
-              }
-              return updated;
-            });
-          } else if (evt.type === "tool_end") {
-            const idx = liveTools.findIndex(
-              (t) => t.name === evt.tool.name && t.status === "running"
-            );
-            if (idx >= 0) {
-              liveTools = liveTools.map((t, i) => (i === idx ? evt.tool : t));
-            } else {
-              liveTools = [...liveTools, evt.tool];
-            }
-            setMessages((prev) => {
-              const updated = [...prev];
-              const last = updated[updated.length - 1];
-              if (last?.role === "assistant") {
-                updated[updated.length - 1] = { ...last, toolCalls: liveTools };
-              }
-              return updated;
-            });
-          } else if (evt.type === "text_delta") {
-            setMessages((prev) => {
-              const updated = [...prev];
-              const last = updated[updated.length - 1];
-              if (last?.role === "assistant") {
-                updated[updated.length - 1] = { ...last, text: evt.text };
-              }
-              return updated;
-            });
-          }
+      const response = await fetch(
+        `${API_BASE}/api/chat`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message: userMessage,
+            userId: "demo-user"
+          })
         }
-      });
+      );
 
-      if (finalEvent) {
-        if (finalEvent.engine) setEngine(finalEvent.engine);
-        const completedTools = finalEvent.toolCalls || liveTools;
-        recordToolCalls(completedTools, text);
-        setMessages((prev) => {
-          const updated = [...prev];
-          updated[updated.length - 1] = {
-            role: "assistant",
-            text: finalEvent.reply,
-            toolCalls: completedTools,
-            suggestedDishes: finalEvent.suggestedDishes || [],
-            suggestedRestaurants: finalEvent.suggestedRestaurants || []
-          };
-          return updated;
-        });
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "AI response failed");
       }
 
-      await Promise.all([refreshCart(activeUserId), refreshOrders(activeUserId)]);
-    } catch (err) {
-      showNotice(err.message, "error");
-      setMessages((prev) => {
-        const updated = [...prev];
-        updated[updated.length - 1] = {
+      setMessages((previous) => [
+        ...previous.slice(0, -1),
+        {
           role: "assistant",
-          text: `Sorry, I couldn't complete that request: ${err.message}`,
+          text: data.reply,
+          toolCalls: data.toolCalls || []
+        }
+      ]);
+    } catch (error) {
+      console.error("Chat Error:", error);
+
+      setMessages((previous) => [
+        ...previous.slice(0, -1),
+        {
+          role: "assistant",
+          text: "Sorry! I'm having trouble connecting right now. Please try again.",
           toolCalls: []
-        };
-        return updated;
-      });
-    } finally {
-      setSendingChat(false);
+        }
+      ]);
     }
   };
 
-  const handleOpenRestaurantFromChat = (rest) => {
-    setSelectedRestaurant(rest);
-    setActiveTab("restaurants");
-  };
-
-  const userInitials = user ? getInitials(user.name) : "DU";
-
-  const navItems = [
-    { id: "chat", label: "Genie Chat", icon: Sparkles },
-    { id: "restaurants", label: "Explore Restaurants", icon: Utensils },
-    {
-      id: "orders",
-      label: "My Orders",
-      icon: ShoppingBag,
-      count: orders.length > 0 ? orders.length : null
-    },
-    {
-      id: "addresses",
-      label: "Delivery Addresses",
-      icon: Home,
-      count: user && addresses.length > 0 ? addresses.length : null
-    },
-    {
-      id: "lab",
-      label: "MCP & Evaluation",
-      icon: ShieldCheck,
-      count: toolHistory.length > 0 ? toolHistory.length : null
-    }
-  ];
+  // Calculate total
+  const total = cart.reduce(
+    (sum, item) => sum + item.price * item.quantity,
+    0
+  );
 
   return (
-    <div className="app-shell">
-      {notice && (
-        <div className={`toast-notice ${notice.type}`} role="status">
-          {notice.text}
-        </div>
-      )}
+    <div className="app">
 
-      {/* Midnight Navy Sidebar */}
-      <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`} aria-label="Sidebar navigation">
-        <div className="sidebar-top">
-          <a
-            href="#top"
-            className="brand-lockup"
-            onClick={(e) => {
-              e.preventDefault();
-              navigateTo("chat");
-            }}
-          >
-            <BrandLogoMark />
-            <div className="brand-text">
-              <span className="brand-name">Twiggy Genie</span>
-              <span className="brand-tagline">Your AI Food Ordering Companion</span>
-            </div>
-          </a>
-          <button
-            type="button"
-            className="sidebar-close-btn"
-            onClick={() => setSidebarOpen(false)}
-            aria-label="Close navigation menu"
-          >
-            <X size={18} />
-          </button>
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="logo">
+          <span className="logo-icon">T</span>
+          <span>Twiggy Genie</span>
         </div>
 
-        <nav className="sidebar-nav-section" aria-label="Primary navigation">
-          <span className="sidebar-section-label">Workspace</span>
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`sidebar-nav-item ${activeTab === item.id ? "is-active" : ""}`}
-                onClick={() => navigateTo(item.id)}
-              >
-                <span className="sidebar-nav-icon">
-                  <Icon size={17} />
-                </span>
-                <span>{item.label}</span>
-                {item.count !== null && item.count !== undefined && (
-                  <span className="sidebar-nav-count">{item.count}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="sidebar-label">MENU</div>
 
-        <div className="sidebar-profile">
-          <div className="profile-card">
-            <div className="profile-avatar" aria-hidden="true">
-              {userInitials}
-            </div>
-            <div className="profile-meta">
-              <span className="profile-name">{user ? user.name : "Demo User"}</span>
-              <span className="profile-badge">
-                <Compass size={11} />
-                <span>{user ? user.email : "Food Explorer"}</span>
-              </span>
+        <div className="nav-item active">
+          <Sparkles size={19} />
+          AI Assistant
+        </div>
+
+        <div className="nav-item">
+          <ShoppingBag size={19} />
+          My Orders
+        </div>
+
+        <div className="nav-item">
+          <Utensils size={19} />
+          Restaurants
+        </div>
+
+        <div className="sidebar-bottom">
+          <div className="profile">
+            <div className="avatar">U</div>
+            <div>
+              <strong>Demo User</strong>
+              <small>Food Explorer</small>
             </div>
           </div>
-
-          {user ? (
-            <button type="button" className="sidebar-signout-btn" onClick={handleSignOut}>
-              <LogOut size={14} />
-              <span>Sign Out</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="sidebar-auth-btn"
-              onClick={() => {
-                setSidebarOpen(false);
-                setAuthModalMode("login");
-              }}
-            >
-              <LogIn size={14} />
-              <span>Sign In / Sign Up</span>
-            </button>
-          )}
         </div>
       </aside>
 
-      {/* Main Column */}
-      <div className="main-column">
-        <header className="workspace-topbar">
-          <div className="topbar-left">
-            <button
-              type="button"
-              className="mobile-menu-btn"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open navigation menu"
-            >
-              <Menu size={18} />
-            </button>
+      {/* Order preview modal */}
+      {orderPreview && (
+        <div className="checkout-overlay">
+          <div className="checkout-modal">
+            <h2>Review Your Order 🛒</h2>
 
-            <div className="toolbar-group">
-              <MapPin size={14} />
-              <select
-                value={profile.city}
-                onChange={(e) => setProfile((prev) => ({ ...prev, city: e.target.value }))}
-                aria-label="Select city"
-              >
-                <option value="All">All Cities</option>
-                {(metadata.cities || []).map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <p>Restaurant: {orderPreview.restaurant}</p>
 
-            <div className="segmented-control" role="group" aria-label="Dietary preference">
-              {[
-                { key: "all", label: "All Diets" },
-                { key: "veg", label: "Vegetarian" },
-                { key: "jain", label: "Jain" }
-              ].map((opt) => (
-                <button
-                  key={opt.key}
-                  type="button"
-                  className={profile.diet === opt.key ? "is-active" : ""}
-                  onClick={() => setProfile((prev) => ({ ...prev, diet: opt.key }))}
-                >
-                  {opt.label}
-                </button>
+            <div className="preview-items">
+              {orderPreview.items.map((item) => (
+                <div className="preview-item" key={item.dish_id}>
+                  <span>
+                    {item.name} × {item.quantity}
+                  </span>
+                  <strong>
+                    ₹{item.price * item.quantity}
+                  </strong>
+                </div>
               ))}
             </div>
 
+            <div className="preview-total">
+              <strong>Total Amount</strong>
+              <strong>₹{orderPreview.total}</strong>
+            </div>
+
+            <p className="expiry-note">
+              Please confirm within 5 minutes.
+            </p>
+
             <button
-              type="button"
-              className={`allergen-toggle-btn ${
-                showAllergenPanel || profile.allergens.length > 0 ? "is-active" : ""
-              }`}
-              onClick={() => setShowAllergenPanel((prev) => !prev)}
+              className="checkout"
+              onClick={handlePlaceOrder}
+              disabled={loadingPlace}
             >
-              <SlidersHorizontal size={14} />
-              <span>
-                Allergens
-                {profile.allergens.length > 0 ? ` (${profile.allergens.length})` : ""}
-              </span>
+              {loadingPlace
+                ? "Placing Order..."
+                : "Confirm & Place Order"}
+            </button>
+
+            <button
+              className="close-preview"
+              onClick={() => setOrderPreview(null)}
+            >
+              Go Back
             </button>
           </div>
+        </div>
+      )}
 
-          <div className="topbar-right">
-            {!user ? (
-              <button
-                type="button"
-                className="topbar-account-btn primary"
-                onClick={() => setAuthModalMode("login")}
-              >
-                <LogIn size={14} />
-                <span>Sign In</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="topbar-account-btn"
-                onClick={() => navigateTo("addresses")}
-              >
-                <MapPin size={14} />
-                <span>{user.name.split(" ")[0]}</span>
-              </button>
-            )}
+      {/* Order success modal */}
+      {placedOrder && (
+        <div className="checkout-overlay">
+          <div className="checkout-modal">
+            <h2>🎉 Order Placed Successfully!</h2>
+
+            <p>Your order has been confirmed.</p>
+
+            <div className="preview-items">
+              {placedOrder.items.map((item, index) => (
+                <div
+                  className="preview-item"
+                  key={item.dish_id || index}
+                >
+                  <span>
+                    {item.name} × {item.quantity}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="preview-total">
+              <strong>Total Amount</strong>
+              <strong>₹{placedOrder.total}</strong>
+            </div>
+
+            <p>
+              <strong>Order ID:</strong>
+            </p>
+
+            <small>{placedOrder.order_id}</small>
+
+            <p>
+              <strong>Status:</strong> {placedOrder.status}
+            </p>
 
             <button
-              type="button"
-              className="mobile-cart-btn"
-              onClick={() => setCartOpen((prev) => !prev)}
+              className="checkout"
+              onClick={handleTrackOrder}
+              disabled={loadingTrack}
             >
-              <ShoppingBag size={15} />
-              <span className="num">Cart ({cart?.item_count || 0})</span>
+              {loadingTrack
+                ? "Checking Status..."
+                : "Track My Order"}
             </button>
+
+            <button
+              className="close-preview"
+              onClick={() => {
+                setPlacedOrder(null);
+                setTrackingOrder(null);
+              }}
+            >
+              Continue Exploring
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Order tracking modal */}
+      {trackingOrder && (
+        <div className="checkout-overlay">
+          <div className="checkout-modal">
+            <h2>📦 Track Your Order</h2>
+
+            <p>
+              Order ID: {trackingOrder.order_id}
+            </p>
+
+            <div className="preview-total">
+              <strong>Current Status</strong>
+              <strong>{trackingOrder.status}</strong>
+            </div>
+
+            <p>Your order is being processed.</p>
+
+            <button
+              className="checkout"
+              onClick={handleTrackOrder}
+              disabled={loadingTrack}
+            >
+              {loadingTrack ? "Refreshing..." : "Refresh Status"}
+            </button>
+
+            <button
+              className="close-preview"
+              onClick={() => setTrackingOrder(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main section */}
+      <main className="main">
+        <header className="topbar">
+          <div>
+            <h2>AI Food Assistant</h2>
+            <p>Let AI find your perfect meal.</p>
+          </div>
+
+          <div className="location">
+            <MapPin size={17} />
+            Bengaluru, India
           </div>
         </header>
 
-        {showAllergenPanel && (
-          <div className="allergen-bar" role="group" aria-label="Exclude allergens">
-            <span className="allergen-label">Exclude safely:</span>
-            {(metadata.allergens || []).map((allergen) => {
-              const active = profile.allergens.includes(allergen);
-              return (
-                <button
-                  key={allergen}
-                  type="button"
-                  className={`allergen-option ${active ? "is-active" : ""}`}
-                  onClick={() => handleToggleAllergen(allergen)}
-                >
-                  {allergen.replace("_", " ")}
-                </button>
-              );
-            })}
-            {profile.allergens.length > 0 && (
-              <button
-                type="button"
-                className="btn-text-muted"
-                onClick={() => setProfile((prev) => ({ ...prev, allergens: [] }))}
-              >
-                Clear all
-              </button>
-            )}
+        <section className="chat-section">
+          <div className="welcome">
+            <div className="welcome-icon">
+              <Sparkles size={28} />
+            </div>
+
+            <h1>What are you craving today?</h1>
+
+            <p>
+              Tell Twiggy Genie what you want.
+              I'll help you discover delicious food.
+            </p>
           </div>
+
+          {/* Restaurant list */}
+          <div className="restaurant-section">
+            <h2>Explore Restaurants</h2>
+
+            {loadingRestaurants && <p>Loading restaurants...</p>}
+            {restaurantError && <p>{restaurantError}</p>}
+
+            <div className="restaurant-list">
+              {restaurants.map((restaurant) => (
+                <div
+                  className="restaurant-card"
+                  key={restaurant.id}
+                  onClick={() => fetchMenu(restaurant)}
+                  style={{ cursor: "pointer" }}
+                >
+                  <div>
+                    <h3>{restaurant.name}</h3>
+                    <p>{restaurant.cuisine}</p>
+                    <span>⭐ {restaurant.rating}</span>
+                  </div>
+
+                  <span
+                    className={restaurant.is_open ? "open" : "closed"}
+                  >
+                    {restaurant.is_open ? "Open" : "Closed"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Restaurant menu */}
+          {selectedRestaurant && (
+            <div className="menu-section">
+              <h2>{selectedRestaurant.name} - Menu</h2>
+
+              {loadingMenu && <p>Loading menu...</p>}
+              {menuError && <p>{menuError}</p>}
+
+              {menu.map((dish) => (
+                <div className="menu-card" key={dish.id}>
+                  <div>
+                    <h3>{dish.name}</h3>
+                    <p>₹{dish.price} · {dish.veg_type}</p>
+                    <small>
+                      Spice level: {dish.spice_level}/5
+                    </small>
+                  </div>
+
+                  <button onClick={() => addToCart(dish)}>
+                    Add to Cart
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Chat messages */}
+          <div className="chat-messages">
+            {messages.map((item, index) => (
+              <div
+                key={index}
+                className={`message ${item.role}`}
+              >
+                <div className="message-icon">
+                  {item.role === "assistant" ? (
+                    <Bot size={18} />
+                  ) : (
+                    <User size={18} />
+                  )}
+                </div>
+
+                <div className="message-content">
+                  {item.toolCalls?.length > 0 && (
+                    <div className="tool-activity">
+                      <strong>🧞 Twiggy Genie Activity</strong>
+
+                      {item.toolCalls.map((tool, toolIndex) => (
+                        <div
+                          className="tool-call"
+                          key={`${tool.name}-${toolIndex}`}
+                        >
+                          <span>
+                            🔧 {tool.name.replace(/_/g, " ")}
+                          </span>
+
+                          <span className={`tool-status ${tool.status}`}>
+                            {tool.status === "completed"
+                              ? "✓ Completed"
+                              : tool.status === "failed"
+                              ? "✕ Failed"
+                              : "⏳ Running"}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div>{item.text}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Chat input */}
+          <div className="chat-input">
+            <input
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") sendMessage();
+              }}
+              placeholder="Try: Find spicy vegetarian food under ₹300..."
+            />
+
+            <button onClick={sendMessage}>
+              <Send size={19} />
+            </button>
+          </div>
+
+          <p className="input-note">
+            <Sparkles size={13} />
+            AI-powered food discovery
+          </p>
+        </section>
+      </main>
+
+      {/* Cart panel */}
+      <aside className="cart-panel">
+        <div className="cart-heading">
+          <div>
+            <h2>Your Cart</h2>
+            <p>{cart.length} different items</p>
+          </div>
+
+          <ShoppingBag size={23} />
+        </div>
+
+        {cart.length === 0 ? (
+          <p className="empty-cart">Your cart is empty.</p>
+        ) : (
+          cart.map((item) => (
+            <div className="cart-item" key={item.id}>
+              <div className="food-image">
+                <Utensils size={25} />
+              </div>
+
+              <div className="food-details">
+                <strong>{item.name}</strong>
+                <p>₹{item.price}</p>
+
+                <div className="quantity">
+                  <button
+                    onClick={() => updateQuantity(item.id, -1)}
+                  >
+                    <Minus size={13} />
+                  </button>
+
+                  <span>{item.quantity}</span>
+
+                  <button
+                    onClick={() => updateQuantity(item.id, 1)}
+                  >
+                    <Plus size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
         )}
 
-        <main className="stage-content">
-          {activeTab === "chat" && (
-            <ChatView
-              messages={messages}
-              sending={sendingChat}
-              engine={engine}
-              profile={profile}
-              userInitials={userInitials}
-              onSendMessage={handleSendMessage}
-              onResetChat={handleResetChat}
-              onAddToCart={handleAddToCart}
-              onOpenRestaurant={handleOpenRestaurantFromChat}
-            />
-          )}
+        <div className="cart-footer">
+          <div className="total">
+            <span>Total</span>
+            <strong>₹{total}</strong>
+          </div>
 
-          {activeTab === "restaurants" && (
-            <RestaurantsView
-              metadata={metadata}
-              profile={profile}
-              selectedRestaurant={selectedRestaurant}
-              onSelectRestaurant={setSelectedRestaurant}
-              onAddToCart={handleAddToCart}
-            />
-          )}
+          <button
+            className="checkout"
+            disabled={cart.length === 0 || loadingPreview}
+            onClick={handlePreviewOrder}
+          >
+            {loadingPreview ? "Preparing..." : "Review Order"}
+          </button>
 
-          {activeTab === "orders" && (
-            <OrdersView
-              orders={orders}
-              loading={loadingOrders}
-              onRefreshOrders={() => refreshOrders(activeUserId)}
-              onTrackById={handleTrackById}
-              onCancelOrder={handleCancelOrder}
-              onGoExplore={() => navigateTo("restaurants")}
-            />
-          )}
-
-          {activeTab === "addresses" && (
-            <AddressesView
-              user={user}
-              addresses={addresses}
-              cities={metadata.cities}
-              loading={loadingAddresses}
-              onOpenAuth={(mode) => setAuthModalMode(mode)}
-              onCreateAddress={handleCreateAddress}
-              onUpdateAddress={handleUpdateAddress}
-              onSetDefault={handleSetDefaultAddress}
-              onDeleteAddress={handleDeleteAddress}
-            />
-          )}
-
-          {activeTab === "lab" && (
-            <McpLabView
-              toolHistory={toolHistory}
-              engine={engine}
-              onClearHistory={() => setToolHistory([])}
-            />
-          )}
-        </main>
-      </div>
-
-      <CartPanel
-        cart={cart}
-        open={cartOpen}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={handleUpdateQty}
-        onRemoveItem={handleRemoveItem}
-        onClearCart={handleClearCart}
-        onPreviewOrder={() => handlePreviewOrder()}
-        loadingPreview={loadingPreview}
-      />
-
-      {(sidebarOpen || cartOpen) && (
-        <div
-          className="drawer-backdrop"
-          onClick={() => {
-            setSidebarOpen(false);
-            setCartOpen(false);
-          }}
-          aria-hidden="true"
-        />
-      )}
-
-      {/* Luxury Authentication Split-Screen Page */}
-      {authModalMode && (
-        <AuthPage
-          initialMode={authModalMode}
-          cities={metadata.cities}
-          onSuccess={handleAuthSuccess}
-          onClose={() => setAuthModalMode(null)}
-        />
-      )}
-
-      {/* Order Modals */}
-      <OrderPreviewModal
-        preview={orderPreview}
-        user={user}
-        addresses={addresses}
-        selectedAddressId={selectedAddressId}
-        onSelectAddress={handleSelectAddressInCheckout}
-        onManageAddresses={() => {
-          setOrderPreview(null);
-          navigateTo("addresses");
-        }}
-        onOpenAuth={() => {
-          setOrderPreview(null);
-          setAuthModalMode("login");
-        }}
-        loadingPlace={loadingPlace}
-        onConfirmPlace={handlePlaceOrder}
-        onClose={() => setOrderPreview(null)}
-      />
-
-      <OrderSuccessModal
-        order={placedOrder}
-        loadingTrack={loadingTrack}
-        onTrack={handleTrackById}
-        onClose={() => setPlacedOrder(null)}
-      />
-
-      <OrderTrackingModal
-        order={trackingOrder}
-        loadingTrack={loadingTrack}
-        loadingCancel={loadingCancel}
-        onRefresh={handleTrackById}
-        onCancel={handleCancelOrder}
-        onClose={() => setTrackingOrder(null)}
-      />
+          <p>Secure ordering with Twiggy Genie</p>
+        </div>
+      </aside>
     </div>
   );
 }
