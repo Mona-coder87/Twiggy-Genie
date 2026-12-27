@@ -1,0 +1,19 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "version": "1.0.0",
+  "description": "AI-powered food ordering assistant using Model Context Protocol (MCP)",
+  "workspaces": [
+    "backend",
+    "frontend",
+    "mcp-server"
+  ],
+  "scripts": {
+    "build:frontend": "npm --workspace=frontend run build",
+    "build": "npm run build:frontend",
+    "dev": "npm run build:frontend && node backend/server.js",
+    "start": "node backend/server.js",
+    "lint": "npm --workspace=frontend run lint",
+    "eval": "node evalution/run-evaluation.js"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Twiggy Genie",
+  "description": "AI-powered food ordering assistant using Model Context Protocol (MCP) to discover restaurants, filter menus safely by diet and allergens, manage carts, and place, track, or cancel orders.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

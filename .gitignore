@@ -1,0 +1,10 @@
+node_modules/
+dist/
+frontend/dist/
+.env
+.env.local
+backend/.env
+mcp-server/.env
+backend/data/
+.DS_Store
+*.log
