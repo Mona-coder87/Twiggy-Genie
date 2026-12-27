@@ -150,7 +150,7 @@ function RestaurantsView({
               <span aria-hidden="true">·</span>
               <span>{rest.open_hours}</span>
               <span aria-hidden="true">·</span>
-              <span className={isOpen ? "text-success-strong" : "text-danger-strong"}>
+              <span className={isOpen ? "text-open-strong" : "text-danger-strong"}>
                 {isOpen ? "Open Now" : "Closed"}
               </span>
             </p>

@@ -18,15 +18,19 @@ const restaurantRoutes = require("./src/routes/restaurantRoutes");
 const cartRoutes = require("./src/routes/cartRoutes");
 const orderRoutes = require("./src/routes/orderRoutes");
 const chatRoutes = require("./src/routes/chatRoutes");
+const authRoutes = require("./src/routes/authRoutes");
+const addressRoutes = require("./src/routes/addressRoutes");
 const { listMcpTools } = require("./src/mcpClient");
 const { mountMcpServer } = require("../mcp-server/index");
 
 const app = express();
 
-app.use(cors());
-app.use(express.json());
+app.use(cors({ origin: false }));
+app.use(express.json({ limit: "256kb" }));
 
-// Commerce & chat API routes
+// Commerce, auth, address & chat API routes
+app.use("/api/auth", authRoutes);
+app.use("/api/addresses", addressRoutes);
 app.use("/api/restaurants", restaurantRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/orders", orderRoutes);

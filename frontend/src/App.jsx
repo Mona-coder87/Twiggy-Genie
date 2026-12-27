@@ -8,9 +8,20 @@ import {
   SlidersHorizontal,
   Menu,
   X,
-  Compass
+  Compass,
+  LogIn,
+  LogOut,
+  Home
 } from "lucide-react";
 import {
+  DEFAULT_USER_ID,
+  setAuthToken,
+  logoutApi,
+  fetchAddressesApi,
+  createAddressApi,
+  updateAddressApi,
+  setDefaultAddressApi,
+  deleteAddressApi,
   fetchMetadata,
   fetchCart,
   addCartItem,
@@ -29,8 +40,10 @@ import {
 import ChatView from "./components/ChatView";
 import RestaurantsView from "./components/RestaurantsView";
 import OrdersView from "./components/OrdersView";
+import AddressesView from "./components/AddressesView";
 import McpLabView from "./components/McpLabView";
 import CartPanel from "./components/CartPanel";
+import AuthPage from "./components/AuthPage";
 import {
   OrderPreviewModal,
   OrderSuccessModal,
@@ -40,7 +53,7 @@ import "./App.css";
 
 const INITIAL_MESSAGE = {
   role: "assistant",
-  text: "Hi! I'm **Twiggy Genie**, your AI food ordering companion. Tell me your city, budget, cravings, or dietary restrictions — I'll query 120 real restaurants and 3,000 dishes using authenticated MCP tools, exclude allergens safely, and preview every order before you confirm.",
+  text: "Welcome to **Twiggy Genie**, your AI food ordering companion. Tell me your city, budget, cravings, or dietary preferences — I'll search 120 real restaurants and 3,000 dishes using authenticated MCP tools, filter allergens safely, and preview every order before you confirm.",
   toolCalls: []
 };
 
@@ -50,19 +63,16 @@ function BrandLogoMark() {
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
         <path
           d="M12 4.2c1.1-1.3-.3-2.1.4-2.9"
-          stroke="#F57E5B"
+          stroke="#D9AE72"
           strokeWidth="1.9"
           strokeLinecap="round"
         />
         <circle cx="12" cy="7.2" r="1.4" fill="#F0643B" />
-        <path
-          d="M4.5 16.2a7.5 7.5 0 0 1 15 0H4.5Z"
-          fill="#EDF5F1"
-        />
+        <path d="M4.5 16.2a7.5 7.5 0 0 1 15 0H4.5Z" fill="#FFF8F0" />
         <rect x="3" y="17.4" width="18" height="2.2" rx="1.1" fill="#F0643B" />
         <path
           d="M8.5 13.8a4.2 4.2 0 0 1 3-3.1"
-          stroke="#133A2E"
+          stroke="#24243A"
           strokeWidth="1.5"
           strokeLinecap="round"
         />
@@ -71,9 +81,30 @@ function BrandLogoMark() {
   );
 }
 
+function getInitials(name) {
+  const parts = String(name || "Demo User")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "DU";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState("chat");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  // Customer authentication (Bearer token stays strictly in JS memory)
+  const [user, setUser] = useState(null);
+  const [authModalMode, setAuthModalMode] = useState(null); // null | "login" | "signup"
+
+  // Delivery addresses (for authenticated user)
+  const [addresses, setAddresses] = useState([]);
+  const [loadingAddresses, setLoadingAddresses] = useState(false);
+  const [selectedAddressId, setSelectedAddressId] = useState(null);
+
+  const activeUserId = user?.id || DEFAULT_USER_ID;
 
   const [metadata, setMetadata] = useState({
     cities: ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"],
@@ -126,8 +157,8 @@ function App() {
         const [metaRes, statusRes, cartRes, ordersRes] = await Promise.all([
           fetchMetadata().catch(() => null),
           fetchChatStatus().catch(() => null),
-          fetchCart().catch(() => null),
-          fetchUserOrders().catch(() => null)
+          fetchCart(DEFAULT_USER_ID).catch(() => null),
+          fetchUserOrders(DEFAULT_USER_ID).catch(() => null)
         ]);
         if (cancelled) return;
         if (metaRes) setMetadata(metaRes);
@@ -144,33 +175,119 @@ function App() {
     };
   }, []);
 
-  const refreshCart = useCallback(async () => {
+  const refreshCart = useCallback(async (uid = activeUserId) => {
     try {
-      const data = await fetchCart();
+      const data = await fetchCart(uid);
       if (data.cart) setCart(data.cart);
     } catch (err) {
       console.error("Cart refresh error:", err);
     }
-  }, []);
+  }, [activeUserId]);
 
-  const refreshOrders = useCallback(async () => {
+  const refreshOrders = useCallback(async (uid = activeUserId) => {
     setLoadingOrders(true);
     try {
-      const data = await fetchUserOrders();
+      const data = await fetchUserOrders(uid);
       setOrders(data.orders || []);
     } catch (err) {
       showNotice(err.message, "error");
     } finally {
       setLoadingOrders(false);
     }
+  }, [activeUserId, showNotice]);
+
+  const refreshAddresses = useCallback(async () => {
+    setLoadingAddresses(true);
+    try {
+      const data = await fetchAddressesApi();
+      const list = data.addresses || [];
+      setAddresses(list);
+      const def = list.find((a) => a.is_default) || list[0] || null;
+      setSelectedAddressId(def ? def.id : null);
+    } catch (err) {
+      showNotice(err.message, "error");
+    } finally {
+      setLoadingAddresses(false);
+    }
   }, [showNotice]);
+
+  const handleAuthSuccess = async ({ user: nextUser, token }) => {
+    setAuthToken(token);
+    setUser(nextUser);
+    setAuthModalMode(null);
+    if (nextUser.city) {
+      setProfile((prev) => ({ ...prev, city: nextUser.city }));
+    }
+    showNotice(`Welcome, ${nextUser.name}!`, "success");
+    await Promise.all([
+      refreshCart(nextUser.id),
+      refreshOrders(nextUser.id),
+      refreshAddresses()
+    ]);
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await logoutApi().catch(() => null);
+    } finally {
+      setAuthToken(null);
+      setUser(null);
+      setAddresses([]);
+      setSelectedAddressId(null);
+      setMessages([INITIAL_MESSAGE]);
+      showNotice("Signed out.");
+      await Promise.all([
+        refreshCart(DEFAULT_USER_ID),
+        refreshOrders(DEFAULT_USER_ID)
+      ]);
+    }
+  };
+
+  const handleCreateAddress = async (payload) => {
+    const data = await createAddressApi(payload);
+    const list = data.addresses || [];
+    setAddresses(list);
+    if (data.address?.id) setSelectedAddressId(data.address.id);
+    showNotice("Delivery address saved.", "success");
+  };
+
+  const handleUpdateAddress = async (id, payload) => {
+    const data = await updateAddressApi(id, payload);
+    setAddresses(data.addresses || []);
+    showNotice("Delivery address updated.", "success");
+  };
+
+  const handleSetDefaultAddress = async (id) => {
+    try {
+      const data = await setDefaultAddressApi(id);
+      setAddresses(data.addresses || []);
+      setSelectedAddressId(id);
+      showNotice("Default delivery address updated.", "success");
+    } catch (err) {
+      showNotice(err.message, "error");
+    }
+  };
+
+  const handleDeleteAddress = async (id) => {
+    try {
+      const data = await deleteAddressApi(id);
+      const list = data.addresses || [];
+      setAddresses(list);
+      if (selectedAddressId === id) {
+        const def = list.find((a) => a.is_default) || list[0] || null;
+        setSelectedAddressId(def ? def.id : null);
+      }
+      showNotice("Address removed.");
+    } catch (err) {
+      showNotice(err.message, "error");
+    }
+  };
 
   const navigateTo = (tab) => {
     setActiveTab(tab);
     setSidebarOpen(false);
-    if (tab === "orders") {
-      refreshOrders();
-    }
+    if (tab === "orders") refreshOrders();
+    if (tab === "addresses" && user) refreshAddresses();
   };
 
   const handleToggleAllergen = (allergen) => {
@@ -187,7 +304,7 @@ function App() {
 
   const handleAddToCart = async (dish) => {
     try {
-      const data = await addCartItem(dish.id, 1);
+      const data = await addCartItem(dish.id, 1, activeUserId);
       setCart(data.cart);
       showNotice(`Added ${dish.name} to cart.`, "success");
     } catch (err) {
@@ -197,7 +314,7 @@ function App() {
 
   const handleUpdateQty = async (dishId, nextQty) => {
     try {
-      const data = await updateCartItem(dishId, nextQty);
+      const data = await updateCartItem(dishId, nextQty, activeUserId);
       setCart(data.cart);
     } catch (err) {
       showNotice(err.message, "error");
@@ -206,7 +323,7 @@ function App() {
 
   const handleRemoveItem = async (dishId) => {
     try {
-      const data = await removeCartItem(dishId);
+      const data = await removeCartItem(dishId, activeUserId);
       setCart(data.cart);
       showNotice("Item removed from cart.");
     } catch (err) {
@@ -216,7 +333,7 @@ function App() {
 
   const handleClearCart = async () => {
     try {
-      const data = await clearCartApi();
+      const data = await clearCartApi(activeUserId);
       setCart(data.cart);
       showNotice("Cart cleared.");
     } catch (err) {
@@ -224,10 +341,13 @@ function App() {
     }
   };
 
-  const handlePreviewOrder = async () => {
+  const handlePreviewOrder = async (overrideAddressId = selectedAddressId) => {
     setLoadingPreview(true);
     try {
-      const data = await previewOrderApi();
+      const data = await previewOrderApi(
+        activeUserId,
+        user ? overrideAddressId : null
+      );
       setOrderPreview(data.preview);
       setCartOpen(false);
     } catch (err) {
@@ -237,14 +357,21 @@ function App() {
     }
   };
 
+  const handleSelectAddressInCheckout = async (nextAddressId) => {
+    setSelectedAddressId(nextAddressId);
+    if (orderPreview) {
+      await handlePreviewOrder(nextAddressId);
+    }
+  };
+
   const handlePlaceOrder = async () => {
     if (!orderPreview) return;
     setLoadingPlace(true);
     try {
-      const data = await placeOrderApi(orderPreview.confirmation_id);
+      const data = await placeOrderApi(orderPreview.confirmation_id, activeUserId);
       setPlacedOrder(data.order);
       setOrderPreview(null);
-      await Promise.all([refreshCart(), refreshOrders()]);
+      await Promise.all([refreshCart(activeUserId), refreshOrders(activeUserId)]);
       showNotice("Order placed successfully!", "success");
     } catch (err) {
       showNotice(err.message, "error");
@@ -259,7 +386,7 @@ function App() {
       const data = await trackOrderApi(orderId);
       setTrackingOrder(data.order);
       setPlacedOrder(null);
-      refreshOrders();
+      refreshOrders(activeUserId);
     } catch (err) {
       showNotice(err.message, "error");
     } finally {
@@ -272,7 +399,7 @@ function App() {
     try {
       const data = await cancelOrderApi(orderId);
       setTrackingOrder(data.order);
-      await refreshOrders();
+      await refreshOrders(activeUserId);
       showNotice("Order cancelled.", "info");
     } catch (err) {
       showNotice(err.message, "error");
@@ -283,7 +410,7 @@ function App() {
 
   const handleResetChat = async () => {
     try {
-      await resetChatSession();
+      await resetChatSession(activeUserId);
       setMessages([INITIAL_MESSAGE]);
       showNotice("Started a fresh conversation.");
     } catch (err) {
@@ -325,6 +452,7 @@ function App() {
       const finalEvent = await streamChatMessage({
         message: text,
         profile,
+        userId: activeUserId,
         onEvent: (evt) => {
           if (evt.type === "tool_start") {
             liveTools = [...liveTools, evt.tool];
@@ -383,7 +511,7 @@ function App() {
         });
       }
 
-      await Promise.all([refreshCart(), refreshOrders()]);
+      await Promise.all([refreshCart(activeUserId), refreshOrders(activeUserId)]);
     } catch (err) {
       showNotice(err.message, "error");
       setMessages((prev) => {
@@ -405,6 +533,8 @@ function App() {
     setActiveTab("restaurants");
   };
 
+  const userInitials = user ? getInitials(user.name) : "DU";
+
   const navItems = [
     { id: "chat", label: "Genie Chat", icon: Sparkles },
     { id: "restaurants", label: "Explore Restaurants", icon: Utensils },
@@ -413,6 +543,12 @@ function App() {
       label: "My Orders",
       icon: ShoppingBag,
       count: orders.length > 0 ? orders.length : null
+    },
+    {
+      id: "addresses",
+      label: "Delivery Addresses",
+      icon: Home,
+      count: user && addresses.length > 0 ? addresses.length : null
     },
     {
       id: "lab",
@@ -430,7 +566,7 @@ function App() {
         </div>
       )}
 
-      {/* Deep Forest Green Sidebar */}
+      {/* Midnight Navy Sidebar */}
       <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`} aria-label="Sidebar navigation">
         <div className="sidebar-top">
           <a
@@ -483,16 +619,35 @@ function App() {
         <div className="sidebar-profile">
           <div className="profile-card">
             <div className="profile-avatar" aria-hidden="true">
-              DU
+              {userInitials}
             </div>
             <div className="profile-meta">
-              <span className="profile-name">Demo User</span>
+              <span className="profile-name">{user ? user.name : "Demo User"}</span>
               <span className="profile-badge">
                 <Compass size={11} />
-                <span>Food Explorer</span>
+                <span>{user ? user.email : "Food Explorer"}</span>
               </span>
             </div>
           </div>
+
+          {user ? (
+            <button type="button" className="sidebar-signout-btn" onClick={handleSignOut}>
+              <LogOut size={14} />
+              <span>Sign Out</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="sidebar-auth-btn"
+              onClick={() => {
+                setSidebarOpen(false);
+                setAuthModalMode("login");
+              }}
+            >
+              <LogIn size={14} />
+              <span>Sign In / Sign Up</span>
+            </button>
+          )}
         </div>
       </aside>
 
@@ -558,6 +713,26 @@ function App() {
           </div>
 
           <div className="topbar-right">
+            {!user ? (
+              <button
+                type="button"
+                className="topbar-account-btn primary"
+                onClick={() => setAuthModalMode("login")}
+              >
+                <LogIn size={14} />
+                <span>Sign In</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="topbar-account-btn"
+                onClick={() => navigateTo("addresses")}
+              >
+                <MapPin size={14} />
+                <span>{user.name.split(" ")[0]}</span>
+              </button>
+            )}
+
             <button
               type="button"
               className="mobile-cart-btn"
@@ -604,6 +779,7 @@ function App() {
               sending={sendingChat}
               engine={engine}
               profile={profile}
+              userInitials={userInitials}
               onSendMessage={handleSendMessage}
               onResetChat={handleResetChat}
               onAddToCart={handleAddToCart}
@@ -625,10 +801,24 @@ function App() {
             <OrdersView
               orders={orders}
               loading={loadingOrders}
-              onRefreshOrders={refreshOrders}
+              onRefreshOrders={() => refreshOrders(activeUserId)}
               onTrackById={handleTrackById}
               onCancelOrder={handleCancelOrder}
               onGoExplore={() => navigateTo("restaurants")}
+            />
+          )}
+
+          {activeTab === "addresses" && (
+            <AddressesView
+              user={user}
+              addresses={addresses}
+              cities={metadata.cities}
+              loading={loadingAddresses}
+              onOpenAuth={(mode) => setAuthModalMode(mode)}
+              onCreateAddress={handleCreateAddress}
+              onUpdateAddress={handleUpdateAddress}
+              onSetDefault={handleSetDefaultAddress}
+              onDeleteAddress={handleDeleteAddress}
             />
           )}
 
@@ -642,7 +832,6 @@ function App() {
         </main>
       </div>
 
-      {/* Persistent Live Cart Drawer */}
       <CartPanel
         cart={cart}
         open={cartOpen}
@@ -650,11 +839,10 @@ function App() {
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onClearCart={handleClearCart}
-        onPreviewOrder={handlePreviewOrder}
+        onPreviewOrder={() => handlePreviewOrder()}
         loadingPreview={loadingPreview}
       />
 
-      {/* Mobile / Tablet Drawer Backdrops */}
       {(sidebarOpen || cartOpen) && (
         <div
           className="drawer-backdrop"
@@ -666,9 +854,31 @@ function App() {
         />
       )}
 
+      {/* Luxury Authentication Split-Screen Page */}
+      {authModalMode && (
+        <AuthPage
+          initialMode={authModalMode}
+          cities={metadata.cities}
+          onSuccess={handleAuthSuccess}
+          onClose={() => setAuthModalMode(null)}
+        />
+      )}
+
       {/* Order Modals */}
       <OrderPreviewModal
         preview={orderPreview}
+        user={user}
+        addresses={addresses}
+        selectedAddressId={selectedAddressId}
+        onSelectAddress={handleSelectAddressInCheckout}
+        onManageAddresses={() => {
+          setOrderPreview(null);
+          navigateTo("addresses");
+        }}
+        onOpenAuth={() => {
+          setOrderPreview(null);
+          setAuthModalMode("login");
+        }}
         loadingPlace={loadingPlace}
         onConfirmPlace={handlePlaceOrder}
         onClose={() => setOrderPreview(null)}

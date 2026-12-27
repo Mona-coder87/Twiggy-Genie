@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, AlertTriangle, Clock, X, RefreshCw, ShieldCheck } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Clock, X, RefreshCw, ShieldCheck, MapPin } from "lucide-react";
 import { formatRupees } from "../utils/api";
 
 const ORDER_STEPS = [
@@ -12,6 +12,12 @@ const ORDER_STEPS = [
 
 export function OrderPreviewModal({
   preview,
+  user,
+  addresses = [],
+  selectedAddressId,
+  onSelectAddress,
+  onManageAddresses,
+  onOpenAuth,
   loadingPlace,
   onConfirmPlace,
   onClose
@@ -44,6 +50,47 @@ export function OrderPreviewModal({
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={18} />
           </button>
+        </div>
+
+        {/* Delivery Address Selector */}
+        <div className="checkout-address-box">
+          <div className="checkout-address-head">
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <MapPin size={14} />
+              Delivery Address
+            </span>
+            {user ? (
+              <button type="button" className="btn-text-muted" onClick={onManageAddresses}>
+                Manage
+              </button>
+            ) : (
+              <button type="button" className="btn-text-muted" onClick={onOpenAuth}>
+                Sign in to save
+              </button>
+            )}
+          </div>
+
+          {user && addresses.length > 0 ? (
+            <select
+              className="field-select"
+              style={{ height: 40, fontSize: 13 }}
+              value={selectedAddressId || ""}
+              onChange={(e) => onSelectAddress(e.target.value)}
+              aria-label="Choose delivery address"
+            >
+              {addresses.map((addr) => (
+                <option key={addr.id} value={addr.id}>
+                  {addr.label} — {addr.street}, {addr.city} ({addr.pincode})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+              {user
+                ? "No saved address yet. Add one in Delivery Addresses to attach it to your order."
+                : "Ordering in guest explorer mode. Sign in to attach a saved delivery address."}
+            </span>
+          )}
         </div>
 
         <div className="modal-items">
@@ -167,6 +214,20 @@ export function OrderSuccessModal({ order, onTrack, onClose, loadingTrack }) {
           ))}
         </div>
 
+        {order.delivery_address && (
+          <div className="checkout-address-box">
+            <div className="checkout-address-head">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <MapPin size={14} />
+                Delivering to {order.delivery_address.label}
+              </span>
+            </div>
+            <span style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
+              {order.delivery_address.recipient_name} · {order.delivery_address.street}, {order.delivery_address.city} — {order.delivery_address.pincode}
+            </span>
+          </div>
+        )}
+
         <div className="price-breakdown">
           <div className="breakdown-row total-row">
             <span>Total Paid</span>
@@ -265,6 +326,20 @@ export function OrderTrackingModal({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {order.delivery_address && (
+          <div className="checkout-address-box">
+            <div className="checkout-address-head">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <MapPin size={14} />
+                Delivery Address ({order.delivery_address.label})
+              </span>
+            </div>
+            <span style={{ fontSize: 12.5, color: "var(--ink-secondary)" }}>
+              {order.delivery_address.street}, {order.delivery_address.city} — {order.delivery_address.pincode}
+            </span>
           </div>
         )}
 

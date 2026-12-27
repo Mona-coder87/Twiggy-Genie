@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, RefreshCw, Package, XCircle, Clock, ArrowRight } from "lucide-react";
+import { Search, RefreshCw, Package, XCircle, Clock, ArrowRight, MapPin } from "lucide-react";
 import { formatRupees } from "../utils/api";
 
 function OrdersView({
@@ -47,7 +47,7 @@ function OrdersView({
             aria-label="Lookup Order ID"
           />
         </div>
-        <button type="submit" className="btn-forest" disabled={!lookupId.trim()}>
+        <button type="submit" className="btn-navy" disabled={!lookupId.trim()}>
           <span>Track Order</span>
           <ArrowRight size={14} />
         </button>
@@ -96,6 +96,15 @@ function OrdersView({
                     .map((i) => `${i.name} × ${i.quantity}`)
                     .join("  ·  ")}
                 </div>
+
+                {order.delivery_address && (
+                  <div className="order-address-note">
+                    <MapPin size={13} />
+                    <span>
+                      {order.delivery_address.label}: {order.delivery_address.street}, {order.delivery_address.city} — {order.delivery_address.pincode}
+                    </span>
+                  </div>
+                )}
 
                 <div className="order-card-footer">
                   <span className="eta-line">

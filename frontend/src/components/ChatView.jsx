@@ -106,6 +106,7 @@ function ChatView({
   sending,
   engine,
   profile,
+  userInitials = "DU",
   onSendMessage,
   onResetChat,
   onAddToCart,
@@ -243,7 +244,7 @@ function ChatView({
           return (
             <div className={`chat-turn ${msg.role}`} key={idx}>
               <div className="turn-avatar" aria-hidden="true">
-                {isAssistant ? <Sparkles size={15} /> : "DU"}
+                {isAssistant ? <Sparkles size={15} /> : userInitials}
               </div>
 
               <div className="turn-body">

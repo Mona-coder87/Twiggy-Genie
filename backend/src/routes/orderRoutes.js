@@ -8,6 +8,8 @@ const {
   cancelOrder,
   listOrders
 } = require("../services/orderService");
+const { optionalAuth } = require("../services/authService");
+const { getAddressByIdForUser } = require("../services/addressService");
 
 function sanitizeUserId(raw) {
   return String(raw || "demo-user").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "demo-user";
@@ -31,9 +33,29 @@ router.get("/user/:userId", (req, res) => {
 });
 
 // Preview order
-router.post("/:userId/preview", (req, res) => {
+router.post("/:userId/preview", optionalAuth, (req, res) => {
   try {
-    const preview = previewOrder(sanitizeUserId(req.params.userId));
+    const safeUserId = sanitizeUserId(req.params.userId);
+    let deliveryAddress = null;
+    const requestedAddressId = req.body?.delivery_address_id;
+
+    if (requestedAddressId && req.user && req.user.id === safeUserId) {
+      const addr = getAddressByIdForUser(req.user.id, String(requestedAddressId));
+      if (addr) {
+        deliveryAddress = {
+          id: addr.id,
+          label: addr.label,
+          recipient_name: addr.recipient_name,
+          phone: addr.phone,
+          street: addr.street,
+          landmark: addr.landmark,
+          city: addr.city,
+          pincode: addr.pincode
+        };
+      }
+    }
+
+    const preview = previewOrder(safeUserId, { deliveryAddress });
 
     res.json({
       success: true,

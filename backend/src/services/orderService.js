@@ -61,9 +61,10 @@ function refreshOrderStatus(order) {
   return order;
 }
 
-function previewOrder(userId) {
+function previewOrder(userId, options = {}) {
   const key = String(userId || "demo-user");
   const cart = viewCart(key);
+  const deliveryAddress = options?.deliveryAddress || null;
 
   if (cart.items.length === 0) {
     throw new Error("Your cart is empty. Add a dish before previewing your order.");
@@ -98,6 +99,7 @@ function previewOrder(userId) {
     restaurantCity: restaurant.city,
     items: verifiedItems,
     pricing,
+    deliveryAddress,
     expiresAt
   });
 
@@ -110,6 +112,7 @@ function previewOrder(userId) {
     restaurant: restaurant.name,
     city: restaurant.city,
     items: verifiedItems,
+    delivery_address: deliveryAddress,
     ...pricing,
     expires_at: new Date(expiresAt).toISOString(),
     expires_in_minutes: 5
@@ -142,6 +145,7 @@ function placeOrder(userId, confirmationId) {
     restaurant_name: confirmation.restaurantName,
     city: confirmation.restaurantCity,
     items: confirmation.items,
+    delivery_address: confirmation.deliveryAddress || null,
     subtotal: confirmation.pricing.subtotal,
     delivery_fee: confirmation.pricing.delivery_fee,
     taxes: confirmation.pricing.taxes,
