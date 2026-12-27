@@ -1,11 +1,14 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Sparkles,
   Utensils,
   ShoppingBag,
   ShieldCheck,
   MapPin,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Menu,
+  X,
+  Compass
 } from "lucide-react";
 import {
   fetchMetadata,
@@ -37,12 +40,41 @@ import "./App.css";
 
 const INITIAL_MESSAGE = {
   role: "assistant",
-  text: "Welcome to **Twiggy Genie**. Tell me your city, dietary preferences, or craving — I'll use authenticated MCP tools to search real menus, filter allergens safely, manage your cart, and preview every order before you confirm.",
+  text: "Hi! I'm **Twiggy Genie**, your AI food ordering companion. Tell me your city, budget, cravings, or dietary restrictions — I'll query 120 real restaurants and 3,000 dishes using authenticated MCP tools, exclude allergens safely, and preview every order before you confirm.",
   toolCalls: []
 };
 
+function BrandLogoMark() {
+  return (
+    <div className="brand-mark" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path
+          d="M12 4.2c1.1-1.3-.3-2.1.4-2.9"
+          stroke="#F57E5B"
+          strokeWidth="1.9"
+          strokeLinecap="round"
+        />
+        <circle cx="12" cy="7.2" r="1.4" fill="#F0643B" />
+        <path
+          d="M4.5 16.2a7.5 7.5 0 0 1 15 0H4.5Z"
+          fill="#EDF5F1"
+        />
+        <rect x="3" y="17.4" width="18" height="2.2" rx="1.1" fill="#F0643B" />
+        <path
+          d="M8.5 13.8a4.2 4.2 0 0 1 3-3.1"
+          stroke="#133A2E"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  );
+}
+
 function App() {
   const [activeTab, setActiveTab] = useState("chat");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const [metadata, setMetadata] = useState({
     cities: ["Bengaluru", "Chennai", "Delhi", "Hyderabad", "Mumbai", "Pune"],
     cuisines: [],
@@ -61,6 +93,8 @@ function App() {
   const [engine, setEngine] = useState("mcp-direct");
   const [messages, setMessages] = useState([INITIAL_MESSAGE]);
   const [sendingChat, setSendingChat] = useState(false);
+  const [toolHistory, setToolHistory] = useState([]);
+  const toolCounterRef = useRef(0);
 
   const [selectedRestaurant, setSelectedRestaurant] = useState(null);
   const [cart, setCart] = useState({ items: [], item_count: 0, total: 0 });
@@ -85,7 +119,6 @@ function App() {
     }, 3400);
   }, []);
 
-  // Initial load: metadata, chat engine status, cart, and order history
   useEffect(() => {
     let cancelled = false;
     async function bootstrap() {
@@ -131,6 +164,14 @@ function App() {
       setLoadingOrders(false);
     }
   }, [showNotice]);
+
+  const navigateTo = (tab) => {
+    setActiveTab(tab);
+    setSidebarOpen(false);
+    if (tab === "orders") {
+      refreshOrders();
+    }
+  };
 
   const handleToggleAllergen = (allergen) => {
     setProfile((prev) => {
@@ -250,6 +291,25 @@ function App() {
     }
   };
 
+  const recordToolCalls = useCallback((tools, userPrompt) => {
+    if (!Array.isArray(tools) || tools.length === 0) return;
+    const now = new Date().toISOString();
+    const newEntries = tools.map((t) => {
+      toolCounterRef.current += 1;
+      return {
+        id: `call-${toolCounterRef.current}`,
+        timestamp: now,
+        prompt: userPrompt,
+        name: t.name,
+        status: t.status || "completed",
+        summary: t.summary || "",
+        error: t.error || "",
+        arguments: t.arguments || {}
+      };
+    });
+    setToolHistory((prev) => [...newEntries.reverse(), ...prev].slice(0, 60));
+  }, []);
+
   const handleSendMessage = async (text) => {
     setSendingChat(true);
 
@@ -308,12 +368,14 @@ function App() {
 
       if (finalEvent) {
         if (finalEvent.engine) setEngine(finalEvent.engine);
+        const completedTools = finalEvent.toolCalls || liveTools;
+        recordToolCalls(completedTools, text);
         setMessages((prev) => {
           const updated = [...prev];
           updated[updated.length - 1] = {
             role: "assistant",
             text: finalEvent.reply,
-            toolCalls: finalEvent.toolCalls || liveTools,
+            toolCalls: completedTools,
             suggestedDishes: finalEvent.suggestedDishes || [],
             suggestedRestaurants: finalEvent.suggestedRestaurants || []
           };
@@ -321,7 +383,6 @@ function App() {
         });
       }
 
-      // Sync cart and orders in case an MCP tool modified them
       await Promise.all([refreshCart(), refreshOrders()]);
     } catch (err) {
       showNotice(err.message, "error");
@@ -344,6 +405,23 @@ function App() {
     setActiveTab("restaurants");
   };
 
+  const navItems = [
+    { id: "chat", label: "Genie Chat", icon: Sparkles },
+    { id: "restaurants", label: "Explore Restaurants", icon: Utensils },
+    {
+      id: "orders",
+      label: "My Orders",
+      icon: ShoppingBag,
+      count: orders.length > 0 ? orders.length : null
+    },
+    {
+      id: "lab",
+      label: "MCP & Evaluation",
+      icon: ShieldCheck,
+      count: toolHistory.length > 0 ? toolHistory.length : null
+    }
+  ];
+
   return (
     <div className="app-shell">
       {notice && (
@@ -352,76 +430,87 @@ function App() {
         </div>
       )}
 
-      {/* Top Navigation Bar (Clean 3-zone contract) */}
-      <header className="top-bar">
-        <a
-          href="#top"
-          className="brand-wordmark"
-          onClick={(e) => {
-            e.preventDefault();
-            setActiveTab("chat");
-          }}
-        >
-          Twiggy Genie
-        </a>
-
-        <nav className="top-nav" aria-label="Primary navigation">
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === "chat" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("chat")}
-          >
-            <Sparkles size={15} />
-            <span>Genie Chat</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === "restaurants" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("restaurants")}
-          >
-            <Utensils size={15} />
-            <span>Restaurants</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-tab ${activeTab === "orders" ? "is-active" : ""}`}
-            onClick={() => {
-              setActiveTab("orders");
-              refreshOrders();
+      {/* Deep Forest Green Sidebar */}
+      <aside className={`sidebar ${sidebarOpen ? "is-open" : ""}`} aria-label="Sidebar navigation">
+        <div className="sidebar-top">
+          <a
+            href="#top"
+            className="brand-lockup"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateTo("chat");
             }}
           >
-            <ShoppingBag size={15} />
-            <span>My Orders</span>
-          </button>
+            <BrandLogoMark />
+            <div className="brand-text">
+              <span className="brand-name">Twiggy Genie</span>
+              <span className="brand-tagline">Your AI Food Ordering Companion</span>
+            </div>
+          </a>
           <button
             type="button"
-            className={`nav-tab ${activeTab === "lab" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("lab")}
+            className="sidebar-close-btn"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close navigation menu"
           >
-            <ShieldCheck size={15} />
-            <span>MCP & Eval</span>
-          </button>
-        </nav>
-
-        <div className="top-actions">
-          <button
-            type="button"
-            className="btn-primary cart-trigger"
-            onClick={() => setCartOpen((prev) => !prev)}
-          >
-            <ShoppingBag size={15} />
-            <span>Cart ({cart?.item_count || 0})</span>
+            <X size={18} />
           </button>
         </div>
-      </header>
 
-      {/* Main Split Workspace */}
-      <div className="workspace-grid">
-        <main className="main-stage">
-          {/* Shared Workspace Toolbar: City + Dietary + Allergen Profile */}
-          <div className="profile-toolbar">
+        <nav className="sidebar-nav-section" aria-label="Primary navigation">
+          <span className="sidebar-section-label">Workspace</span>
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`sidebar-nav-item ${activeTab === item.id ? "is-active" : ""}`}
+                onClick={() => navigateTo(item.id)}
+              >
+                <span className="sidebar-nav-icon">
+                  <Icon size={17} />
+                </span>
+                <span>{item.label}</span>
+                {item.count !== null && item.count !== undefined && (
+                  <span className="sidebar-nav-count">{item.count}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-profile">
+          <div className="profile-card">
+            <div className="profile-avatar" aria-hidden="true">
+              DU
+            </div>
+            <div className="profile-meta">
+              <span className="profile-name">Demo User</span>
+              <span className="profile-badge">
+                <Compass size={11} />
+                <span>Food Explorer</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Column */}
+      <div className="main-column">
+        <header className="workspace-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setSidebarOpen(true)}
+              aria-label="Open navigation menu"
+            >
+              <Menu size={18} />
+            </button>
+
             <div className="toolbar-group">
-              <MapPin size={14} className="toolbar-icon" />
+              <MapPin size={14} />
               <select
                 value={profile.city}
                 onChange={(e) => setProfile((prev) => ({ ...prev, city: e.target.value }))}
@@ -468,35 +557,47 @@ function App() {
             </button>
           </div>
 
-          {showAllergenPanel && (
-            <div className="allergen-bar" role="group" aria-label="Exclude allergens">
-              <span className="allergen-label">Exclude safely:</span>
-              {(metadata.allergens || []).map((allergen) => {
-                const active = profile.allergens.includes(allergen);
-                return (
-                  <button
-                    key={allergen}
-                    type="button"
-                    className={`allergen-option ${active ? "is-active" : ""}`}
-                    onClick={() => handleToggleAllergen(allergen)}
-                  >
-                    {allergen.replace("_", " ")}
-                  </button>
-                );
-              })}
-              {profile.allergens.length > 0 && (
-                <button
-                  type="button"
-                  className="btn-text-muted"
-                  onClick={() => setProfile((prev) => ({ ...prev, allergens: [] }))}
-                >
-                  Clear all
-                </button>
-              )}
-            </div>
-          )}
+          <div className="topbar-right">
+            <button
+              type="button"
+              className="mobile-cart-btn"
+              onClick={() => setCartOpen((prev) => !prev)}
+            >
+              <ShoppingBag size={15} />
+              <span className="num">Cart ({cart?.item_count || 0})</span>
+            </button>
+          </div>
+        </header>
 
-          {/* Active Route View */}
+        {showAllergenPanel && (
+          <div className="allergen-bar" role="group" aria-label="Exclude allergens">
+            <span className="allergen-label">Exclude safely:</span>
+            {(metadata.allergens || []).map((allergen) => {
+              const active = profile.allergens.includes(allergen);
+              return (
+                <button
+                  key={allergen}
+                  type="button"
+                  className={`allergen-option ${active ? "is-active" : ""}`}
+                  onClick={() => handleToggleAllergen(allergen)}
+                >
+                  {allergen.replace("_", " ")}
+                </button>
+              );
+            })}
+            {profile.allergens.length > 0 && (
+              <button
+                type="button"
+                className="btn-text-muted"
+                onClick={() => setProfile((prev) => ({ ...prev, allergens: [] }))}
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+        )}
+
+        <main className="stage-content">
           {activeTab === "chat" && (
             <ChatView
               messages={messages}
@@ -527,30 +628,40 @@ function App() {
               onRefreshOrders={refreshOrders}
               onTrackById={handleTrackById}
               onCancelOrder={handleCancelOrder}
-              onGoExplore={() => setActiveTab("restaurants")}
+              onGoExplore={() => navigateTo("restaurants")}
             />
           )}
 
-          {activeTab === "lab" && <McpLabView />}
+          {activeTab === "lab" && (
+            <McpLabView
+              toolHistory={toolHistory}
+              engine={engine}
+              onClearHistory={() => setToolHistory([])}
+            />
+          )}
         </main>
-
-        <CartPanel
-          cart={cart}
-          open={cartOpen}
-          onClose={() => setCartOpen(false)}
-          onUpdateQty={handleUpdateQty}
-          onRemoveItem={handleRemoveItem}
-          onClearCart={handleClearCart}
-          onPreviewOrder={handlePreviewOrder}
-          loadingPreview={loadingPreview}
-        />
       </div>
 
-      {/* Mobile cart backdrop */}
-      {cartOpen && (
+      {/* Persistent Live Cart Drawer */}
+      <CartPanel
+        cart={cart}
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        onClearCart={handleClearCart}
+        onPreviewOrder={handlePreviewOrder}
+        loadingPreview={loadingPreview}
+      />
+
+      {/* Mobile / Tablet Drawer Backdrops */}
+      {(sidebarOpen || cartOpen) && (
         <div
-          className="cart-backdrop mobile-only"
-          onClick={() => setCartOpen(false)}
+          className="drawer-backdrop"
+          onClick={() => {
+            setSidebarOpen(false);
+            setCartOpen(false);
+          }}
           aria-hidden="true"
         />
       )}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CheckCircle2, AlertTriangle, Clock, X, RefreshCw } from "lucide-react";
+import { CheckCircle2, AlertTriangle, Clock, X, RefreshCw, ShieldCheck } from "lucide-react";
 import { formatRupees } from "../utils/api";
 
 const ORDER_STEPS = [
@@ -26,6 +26,14 @@ export function OrderPreviewModal({
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Review your order">
       <div className="modal-card">
+        <div className="modal-stage-strip" aria-hidden="true">
+          <span className="stage-step is-active">1. Preview</span>
+          <span className="stage-divider" />
+          <span className="stage-step">2. Confirm</span>
+          <span className="stage-divider" />
+          <span className="stage-step">3. Placed</span>
+        </div>
+
         <div className="modal-head">
           <div>
             <h2>Review Your Order</h2>
@@ -61,7 +69,7 @@ export function OrderPreviewModal({
             </span>
           </div>
           <div className="breakdown-row">
-            <span>Taxes (5% GST)</span>
+            <span>GST (5%)</span>
             <span className="num">{formatRupees(preview.taxes)}</span>
           </div>
           <div className="breakdown-row total-row">
@@ -72,14 +80,22 @@ export function OrderPreviewModal({
 
         <div className="meta-box">
           <div className="meta-line">
-            <Clock size={14} />
-            <span>Estimated delivery: ~{preview.eta_minutes} mins (prep + travel)</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Clock size={14} />
+              Estimated delivery
+            </span>
+            <strong>~{preview.eta_minutes} mins</strong>
           </div>
           <div className="meta-line">
-            <span>Confirmation ID:</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <ShieldCheck size={14} />
+              Confirmation ID
+            </span>
             <code className="mono">{preview.confirmation_id}</code>
           </div>
-          <div className="meta-note">Preview expires in 5 minutes.</div>
+          <div className="meta-note">
+            Preview expires in 5 minutes. Your order has not been placed yet.
+          </div>
         </div>
 
         {needsExtraConfirm && (
@@ -120,10 +136,20 @@ export function OrderSuccessModal({ order, onTrack, onClose, loadingTrack }) {
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Order placed">
       <div className="modal-card">
+        <div className="modal-stage-strip" aria-hidden="true">
+          <span className="stage-step is-done">1. Preview</span>
+          <span className="stage-divider" />
+          <span className="stage-step is-done">2. Confirm</span>
+          <span className="stage-divider" />
+          <span className="stage-step is-active">3. Placed</span>
+        </div>
+
         <div className="success-head">
-          <CheckCircle2 size={32} className="text-success" />
+          <div className="success-icon-circle">
+            <CheckCircle2 size={28} />
+          </div>
           <div>
-            <h2>Order Placed</h2>
+            <h2>Order Placed Successfully</h2>
             <p className="modal-sub">
               Confirmed with {order.restaurant_name || "partner restaurant"}
             </p>
@@ -150,16 +176,16 @@ export function OrderSuccessModal({ order, onTrack, onClose, loadingTrack }) {
 
         <div className="meta-box">
           <div className="meta-line">
-            <span>Order ID:</span>
+            <span>Order ID</span>
             <code className="mono">{order.order_id}</code>
           </div>
           <div className="meta-line">
-            <span>Status:</span>
+            <span>Status</span>
             <strong>{order.status}</strong>
           </div>
           <div className="meta-line">
-            <span>ETA:</span>
-            <span>~{order.eta_minutes || 28} mins</span>
+            <span>Estimated Delivery</span>
+            <strong>~{order.eta_minutes || 28} mins</strong>
           </div>
         </div>
 
@@ -244,16 +270,16 @@ export function OrderTrackingModal({
 
         <div className="meta-box">
           <div className="meta-line">
-            <span>Order ID:</span>
+            <span>Order ID</span>
             <code className="mono">{order.order_id}</code>
           </div>
           <div className="meta-line">
-            <span>Total:</span>
+            <span>Total</span>
             <strong className="num">{formatRupees(order.total)}</strong>
           </div>
           <div className="meta-line">
-            <span>ETA:</span>
-            <span>~{order.eta_minutes || 28} mins</span>
+            <span>Estimated Delivery</span>
+            <strong>~{order.eta_minutes || 28} mins</strong>
           </div>
         </div>
 

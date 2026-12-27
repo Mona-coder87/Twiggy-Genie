@@ -2,33 +2,33 @@ import { useState, useEffect } from "react";
 import {
   Search,
   ArrowLeft,
+  ArrowRight,
   Plus,
   Clock,
   AlertCircle,
-  Utensils
+  Utensils,
+  Star,
+  MapPin
 } from "lucide-react";
-import southIndianImg from "../assets/images/cuisine_south_indian_1798374979304.jpg";
-import biryaniImg from "../assets/images/cuisine_biryani_bowl_1798374979302.jpg";
-import chaatImg from "../assets/images/cuisine_street_chaat_1798374979410.jpg";
+import { CUISINE_SPOTLIGHTS, getCuisineImage } from "../utils/cuisineImages";
 import { fetchRestaurants, fetchMenu, formatRupees } from "../utils/api";
 
-const SPOTLIGHT_CUISINES = [
-  {
-    cuisine: "South Indian",
-    caption: "Crisp dosas, idlis & coastal staples",
-    image: southIndianImg
-  },
-  {
-    cuisine: "Biryani",
-    caption: "Fragrant saffron pots & regional classics",
-    image: biryaniImg
-  },
-  {
-    cuisine: "Street Food",
-    caption: "Artisanal chaat & quick evening bites",
-    image: chaatImg
-  }
-];
+function RestaurantSkeletons() {
+  return (
+    <div className="skeleton-grid" aria-label="Loading restaurants">
+      {Array.from({ length: 6 }).map((_, idx) => (
+        <div className="skeleton-card" key={idx}>
+          <div className="skeleton-media skeleton-shimmer" />
+          <div className="skeleton-body">
+            <div className="skeleton-line med skeleton-shimmer" />
+            <div className="skeleton-line short skeleton-shimmer" />
+            <div className="skeleton-line short skeleton-shimmer" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function RestaurantsView({
   metadata,
@@ -46,7 +46,6 @@ function RestaurantsView({
   const [sort, setSort] = useState("rating");
   const [openOnly, setOpenOnly] = useState(false);
 
-  // Menu state
   const [menuData, setMenuData] = useState(null);
   const [loadingMenu, setLoadingMenu] = useState(false);
   const [menuError, setMenuError] = useState("");
@@ -86,9 +85,7 @@ function RestaurantsView({
   }, [profile.city, profile.diet, profile.allergens, cuisine, search, sort, openOnly]);
 
   useEffect(() => {
-    if (!selectedRestaurant) {
-      return;
-    }
+    if (!selectedRestaurant) return;
     let cancelled = false;
     async function loadMenu() {
       setLoadingMenu(true);
@@ -130,18 +127,26 @@ function RestaurantsView({
           onClick={() => onSelectRestaurant(null)}
         >
           <ArrowLeft size={16} />
-          <span>All Restaurants</span>
+          <span>Back to Explore Restaurants</span>
         </button>
 
-        <div className="menu-header-block">
-          <div>
+        <div className="menu-hero-card">
+          <img
+            src={getCuisineImage(rest.cuisine)}
+            alt={rest.cuisine}
+            referrerPolicy="no-referrer"
+          />
+          <div className="menu-hero-body">
             <h2>{rest.name}</h2>
             <p className="menu-meta-line">
               <span>{rest.cuisine}</span>
               <span aria-hidden="true">·</span>
               <span>{rest.city}</span>
               <span aria-hidden="true">·</span>
-              <span className="num">Rating {rest.rating}</span>
+              <span className="menu-rating-inline num">
+                <Star size={14} fill="#F0643B" color="#F0643B" />
+                <span>{rest.rating}</span>
+              </span>
               <span aria-hidden="true">·</span>
               <span>{rest.open_hours}</span>
               <span aria-hidden="true">·</span>
@@ -199,7 +204,7 @@ function RestaurantsView({
           <div className="allergy-callout">
             <AlertCircle size={15} />
             <span>
-              Filtering out <strong>{profile.allergens.join(", ")}</strong>.{" "}
+              Filtering out <strong>{profile.allergens.map((a) => a.replace("_", " ")).join(", ")}</strong>.{" "}
               {menuData?.unverified_allergen_count > 0 && (
                 <span>
                   {menuData.unverified_allergen_count} dishes with missing allergen metadata were hidden for safety.{" "}
@@ -214,9 +219,10 @@ function RestaurantsView({
         {menuError && <div className="state-message error">{menuError}</div>}
 
         {!loadingMenu && !menuError && dishes.length === 0 && (
-          <div className="state-message">
-            <Utensils size={20} />
-            <p>No dishes match your active filters. Try clearing price, spice, or dietary filters.</p>
+          <div className="empty-panel">
+            <Utensils size={24} />
+            <h3>No matching dishes</h3>
+            <p>Try clearing your price, spice, or dietary filters to explore more items from this menu.</p>
           </div>
         )}
 
@@ -228,6 +234,7 @@ function RestaurantsView({
             </p>
             <div className="dish-grid">
               {dishes.map((dish) => {
+                const dietKey = dish.jain_friendly ? "jain" : dish.veg_type || "nonveg";
                 const dietLabel = dish.jain_friendly
                   ? "Jain & Veg"
                   : dish.veg_type === "veg"
@@ -237,15 +244,18 @@ function RestaurantsView({
                   : "Non-Veg";
                 const allergensText =
                   Array.isArray(dish.allergens) && dish.allergens.length > 0
-                    ? `Allergens: ${dish.allergens.join(", ")}`
-                    : "Allergens not listed";
+                    ? `Contains: ${dish.allergens.map((a) => a.replace("_", " ")).join(", ")}`
+                    : "Allergen metadata not listed";
 
                 return (
                   <div className="dish-card" key={dish.id}>
                     <div className="dish-card-top">
                       <div>
                         <span className="dish-meta-kicker">
-                          {dietLabel} · Spice {dish.spice_level}/5 · <span className="mono">{dish.id}</span>
+                          <span className={`diet-dot ${dietKey}`} aria-hidden="true" />
+                          <span>{dietLabel}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Spice {dish.spice_level}/5</span>
                         </span>
                         <h3>{dish.name}</h3>
                       </div>
@@ -257,6 +267,8 @@ function RestaurantsView({
                       <span>{dish.prep_minutes} min prep</span>
                       <span aria-hidden="true">·</span>
                       <span className="num">Rating {dish.rating}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="mono">{dish.id}</span>
                     </p>
                     <p className="dish-allergen-line">{allergensText}</p>
 
@@ -272,7 +284,7 @@ function RestaurantsView({
                           <span>Add to Cart</span>
                         </>
                       ) : (
-                        <span>Closed</span>
+                        <span>Restaurant Closed</span>
                       )}
                     </button>
                   </div>
@@ -290,13 +302,13 @@ function RestaurantsView({
       <div className="section-head">
         <h2>Explore Restaurants</h2>
         <p>
-          {metadata?.total_restaurants ?? 120} seeded restaurants across{" "}
-          {metadata?.cities?.length ?? 6} cities · {metadata?.total_dishes ?? 3000} dishes.
+          Discover {metadata?.total_restaurants ?? 120} curated restaurants across{" "}
+          {metadata?.cities?.length ?? 6} cities and {metadata?.total_dishes ?? 3000} dishes.
         </p>
       </div>
 
       <div className="cuisine-spotlights">
-        {SPOTLIGHT_CUISINES.map((item) => (
+        {CUISINE_SPOTLIGHTS.map((item) => (
           <button
             key={item.cuisine}
             type="button"
@@ -356,13 +368,14 @@ function RestaurantsView({
         </button>
       </div>
 
-      {loading && <div className="state-message">Loading restaurants...</div>}
+      {loading && <RestaurantSkeletons />}
       {error && <div className="state-message error">{error}</div>}
 
       {!loading && !error && restaurants.length === 0 && (
-        <div className="state-message">
-          <Utensils size={20} />
-          <p>No restaurants match these filters. Try another city, cuisine, or search term.</p>
+        <div className="empty-panel">
+          <Utensils size={24} />
+          <h3>No restaurants match these filters</h3>
+          <p>Try selecting another city, cuisine, or clearing your dietary filters.</p>
         </div>
       )}
 
@@ -376,28 +389,51 @@ function RestaurantsView({
             {restaurants.map((rest) => (
               <button
                 type="button"
-                className="restaurant-item-card"
+                className="restaurant-card"
                 key={rest.id}
                 onClick={() => onSelectRestaurant(rest)}
               >
-                <div className="rest-card-head">
-                  <h3>{rest.name}</h3>
-                  <span className={`rest-state ${rest.is_open ? "open" : "closed"}`}>
+                <div className="rest-card-media">
+                  <img
+                    src={getCuisineImage(rest.cuisine)}
+                    alt={`${rest.name} — ${rest.cuisine}`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                  />
+                  <span className={`rest-status-overlay ${rest.is_open ? "open" : "closed"}`}>
                     {rest.is_open ? "Open" : "Closed"}
                   </span>
+                  <span className="rest-rating-overlay num">
+                    <Star size={12} fill="#F0643B" color="#F0643B" />
+                    <span>{rest.rating}</span>
+                  </span>
                 </div>
-                <p className="rest-meta-line">
-                  <span>{rest.cuisine}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{rest.city}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="num">Rating {rest.rating}</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{"₹".repeat(Math.max(1, rest.price_band || 1))}</span>
-                </p>
-                <p className="rest-hours-line">
-                  {rest.open_hours} · <span className="mono">{rest.id}</span>
-                </p>
+
+                <div className="rest-card-body">
+                  <div className="rest-card-title-row">
+                    <h3>{rest.name}</h3>
+                    <span className="rest-price-band">
+                      {"₹".repeat(Math.max(1, rest.price_band || 1))}
+                    </span>
+                  </div>
+
+                  <p className="rest-card-meta">
+                    <span>{rest.cuisine}</span>
+                    <span aria-hidden="true">·</span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+                      <MapPin size={12} />
+                      {rest.city}
+                    </span>
+                  </p>
+
+                  <div className="rest-card-footer">
+                    <span className="rest-hours">{rest.open_hours}</span>
+                    <span className="rest-view-cta">
+                      <span>View Menu</span>
+                      <ArrowRight size={13} />
+                    </span>
+                  </div>
+                </div>
               </button>
             ))}
           </div>

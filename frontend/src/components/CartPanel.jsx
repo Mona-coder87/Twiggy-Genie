@@ -1,4 +1,5 @@
-import { ShoppingBag, Plus, Minus, Trash2, Clock, X, AlertTriangle } from "lucide-react";
+import { ShoppingBag, Plus, Minus, Trash2, Clock, X, AlertTriangle, ArrowRight } from "lucide-react";
+import { getDishThumbnail } from "../utils/cuisineImages";
 import { formatRupees } from "../utils/api";
 
 function CartPanel({
@@ -13,6 +14,10 @@ function CartPanel({
 }) {
   const items = cart?.items || [];
   const hasItems = items.length > 0;
+  const freeDeliveryThreshold = 499;
+  const progressPct = hasItems
+    ? Math.min(100, Math.round(((cart.subtotal || 0) / freeDeliveryThreshold) * 100))
+    : 0;
 
   return (
     <aside className={`cart-drawer ${open ? "is-open" : ""}`} aria-label="Shopping Cart">
@@ -22,7 +27,7 @@ function CartPanel({
           <p className="cart-subtitle">
             {hasItems
               ? `${cart.item_count} ${cart.item_count === 1 ? "item" : "items"} · ${cart.restaurant_name}`
-              : "No items added yet"}
+              : "Ready when you are"}
           </p>
         </div>
         <div className="cart-header-actions">
@@ -61,12 +66,17 @@ function CartPanel({
         ) : (
           <>
             {cart.free_delivery_remaining > 0 ? (
-              <div className="delivery-hint">
-                Add <strong className="num">{formatRupees(cart.free_delivery_remaining)}</strong> more for free delivery.
+              <div className="delivery-progress-box">
+                <span>
+                  Add <strong className="num">{formatRupees(cart.free_delivery_remaining)}</strong> more for free delivery.
+                </span>
+                <div className="progress-track" aria-hidden="true">
+                  <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+                </div>
               </div>
             ) : (
-              <div className="delivery-hint free">
-                Free delivery unlocked on this order.
+              <div className="delivery-progress-box free">
+                <span>Free delivery unlocked on this order.</span>
               </div>
             )}
 
@@ -82,8 +92,19 @@ function CartPanel({
 
                 return (
                   <div className="cart-row" key={item.dish_id}>
+                    <img
+                      className="cart-row-thumb"
+                      src={getDishThumbnail(item.name, item.restaurant_name)}
+                      alt={item.name}
+                      referrerPolicy="no-referrer"
+                    />
                     <div className="cart-row-info">
-                      <div className="cart-row-title">{item.name}</div>
+                      <div className="cart-row-title-line">
+                        <div className="cart-row-title">{item.name}</div>
+                        <div className="cart-row-price num">
+                          {formatRupees(item.price * item.quantity)}
+                        </div>
+                      </div>
                       <div className="cart-row-meta">
                         <span>{dietLabel}</span>
                         <span aria-hidden="true">·</span>
@@ -96,7 +117,7 @@ function CartPanel({
                             onClick={() => onUpdateQty(item.dish_id, item.quantity - 1)}
                             aria-label={`Decrease quantity of ${item.name}`}
                           >
-                            <Minus size={13} />
+                            <Minus size={12} />
                           </button>
                           <span className="num">{item.quantity}</span>
                           <button
@@ -104,7 +125,7 @@ function CartPanel({
                             onClick={() => onUpdateQty(item.dish_id, item.quantity + 1)}
                             aria-label={`Increase quantity of ${item.name}`}
                           >
-                            <Plus size={13} />
+                            <Plus size={12} />
                           </button>
                         </div>
                         <button
@@ -113,13 +134,10 @@ function CartPanel({
                           onClick={() => onRemoveItem(item.dish_id)}
                           aria-label={`Remove ${item.name}`}
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={13} />
                           <span>Remove</span>
                         </button>
                       </div>
-                    </div>
-                    <div className="cart-row-price num">
-                      {formatRupees(item.price * item.quantity)}
                     </div>
                   </div>
                 );
@@ -144,7 +162,7 @@ function CartPanel({
                 </span>
               </div>
               <div className="breakdown-row">
-                <span>Taxes (5% GST)</span>
+                <span>GST (5%)</span>
                 <span className="num">{formatRupees(cart.taxes)}</span>
               </div>
               <div className="breakdown-row total-row">
@@ -159,7 +177,7 @@ function CartPanel({
             </div>
 
             {cart.high_value_order && (
-              <div className="inline-warning">
+              <div className="inline-warning" style={{ marginBottom: 0 }}>
                 <AlertTriangle size={15} />
                 <span>Orders above ₹2,000 require extra confirmation before placing.</span>
               </div>
@@ -173,7 +191,8 @@ function CartPanel({
           disabled={!hasItems || loadingPreview}
           onClick={onPreviewOrder}
         >
-          {loadingPreview ? "Preparing preview..." : "Review Order"}
+          <span>{loadingPreview ? "Preparing preview..." : "Review Order"}</span>
+          {!loadingPreview && hasItems && <ArrowRight size={15} />}
         </button>
 
         <p className="cart-footnote">

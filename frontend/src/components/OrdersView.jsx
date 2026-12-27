@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Search, RefreshCw, Package, XCircle } from "lucide-react";
+import { Search, RefreshCw, Package, XCircle, Clock, ArrowRight } from "lucide-react";
 import { formatRupees } from "../utils/api";
 
 function OrdersView({
@@ -23,7 +23,7 @@ function OrdersView({
       <div className="section-head-row">
         <div>
           <h2>My Orders</h2>
-          <p>Track live delivery progress or cancel eligible orders.</p>
+          <p>Track live order statuses, review receipts, or cancel eligible orders.</p>
         </div>
         <button
           type="button"
@@ -47,17 +47,20 @@ function OrdersView({
             aria-label="Lookup Order ID"
           />
         </div>
-        <button type="submit" className="btn-primary" disabled={!lookupId.trim()}>
-          Track ID
+        <button type="submit" className="btn-forest" disabled={!lookupId.trim()}>
+          <span>Track Order</span>
+          <ArrowRight size={14} />
         </button>
       </form>
 
       {orders.length === 0 ? (
         <div className="empty-panel">
-          <Package size={28} />
-          <h3>No orders yet</h3>
+          <div className="empty-icon-wrap">
+            <Package size={26} />
+          </div>
+          <h3>No orders placed yet</h3>
           <p>
-            Once you confirm an order through Twiggy Genie or the restaurant menu, it will appear here for live tracking.
+            Once you confirm an order through Genie Chat or a restaurant menu, it will appear here for live tracking and cancellation.
           </p>
           <button type="button" className="btn-primary" onClick={onGoExplore}>
             Explore Restaurants
@@ -67,7 +70,7 @@ function OrdersView({
         <div className="orders-list">
           {orders.map((order) => {
             const canCancel = ["PLACED", "ACCEPTED"].includes(order.status);
-            const isCancelled = order.status === "CANCELLED";
+            const statusClass = String(order.status || "PLACED").toLowerCase();
 
             return (
               <div className="order-history-card" key={order.order_id}>
@@ -81,37 +84,48 @@ function OrdersView({
                     </p>
                   </div>
                   <div className="order-card-right">
-                    <span className={`order-status-text ${isCancelled ? "cancelled" : "active"}`}>
+                    <span className={`order-status-pill ${statusClass}`}>
                       {order.status.replace(/_/g, " ")}
                     </span>
-                    <strong className="num">{formatRupees(order.total)}</strong>
+                    <span className="order-total-val num">{formatRupees(order.total)}</span>
                   </div>
                 </div>
 
                 <div className="order-items-summary">
                   {(order.items || [])
                     .map((i) => `${i.name} × ${i.quantity}`)
-                    .join(" · ")}
+                    .join("  ·  ")}
                 </div>
 
-                <div className="order-card-actions">
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => onTrackById(order.order_id)}
-                  >
-                    Track Details
-                  </button>
-                  {canCancel && (
+                <div className="order-card-footer">
+                  <span className="eta-line">
+                    <Clock size={14} />
+                    <span>
+                      {order.status === "CANCELLED"
+                        ? "Order cancelled"
+                        : `Estimated delivery ~${order.eta_minutes || 28} mins`}
+                    </span>
+                  </span>
+
+                  <div className="order-card-actions">
                     <button
                       type="button"
-                      className="btn-danger-outline"
-                      onClick={() => onCancelOrder(order.order_id)}
+                      className="btn-secondary"
+                      onClick={() => onTrackById(order.order_id)}
                     >
-                      <XCircle size={14} />
-                      <span>Cancel Order</span>
+                      Track Order
                     </button>
-                  )}
+                    {canCancel && (
+                      <button
+                        type="button"
+                        className="btn-danger-outline"
+                        onClick={() => onCancelOrder(order.order_id)}
+                      >
+                        <XCircle size={14} />
+                        <span>Cancel Order</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
